@@ -10,6 +10,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$(iso_sibling iso-config scripts/lib/config.sh)"
 # shellcheck source=/dev/null
 . "$(iso_sibling iso-config scripts/lib/track.sh)"
+# shellcheck source=/dev/null
+. "$(iso_sibling iso-config scripts/lib/docs.sh)"
 
 die() { printf 'iso-plan: %s\n' "$1" >&2; exit 1; }
 
@@ -35,5 +37,7 @@ case "${1:-}" in
   gate)     cmd_gate ;;
   tracker)  cmd_tracker ;;
   newest)   cmd_newest ;;
-  *)        die "usage: plan.sh gate | newest | tracker" ;;
+  docs)       docs_at_root docs_for_plan "${2:-}" ;;
+  docs-check) docs_at_root docs_check "${2:-}" ;;
+  *)        die "usage: plan.sh gate | newest | tracker | docs <plan> | docs-check <plan>" ;;
 esac

@@ -13,6 +13,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$(iso_sibling iso-config scripts/lib/branch.sh)"
 # shellcheck source=/dev/null
 . "$(iso_sibling iso-config scripts/lib/track.sh)"
+# shellcheck source=/dev/null
+. "$(iso_sibling iso-config scripts/lib/docs.sh)"
 
 die() { printf 'iso-write: %s\n' "$1" >&2; exit 1; }
 
@@ -116,5 +118,7 @@ case "${1:-}" in
   branch-for) shift; cmd_branch_for "$@" ;;
   resolve)    shift; cmd_resolve "$@" ;;
   track)      shift; cmd_track "$@" ;;
-  *) die "usage: write.sh branch-for <plan> | resolve <plan> [flag] | track <state> <plan>" ;;
+  docs)       docs_at_root docs_for_plan "${2:-}" ;;
+  stamp)      docs_at_root docs_stamp "${2:-}" ;;
+  *) die "usage: write.sh branch-for <plan> | resolve <plan> [flag] | track <state> <plan> | docs <plan> | stamp <plan>" ;;
 esac

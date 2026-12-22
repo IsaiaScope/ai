@@ -427,6 +427,9 @@ ticket_key() {
   local key
   # No tracker installed is not a missing ticket, so it warns about nothing.
   [ -n "$(iso_track_path)" ] || return 0
+  # Work that moved to a new branch brings its ticket along first, so the PR is
+  # titled with that key instead of going out unlinked and ticketed twice.
+  iso_track follow >&2
   key=$(iso_track ticket-for-branch 2>/dev/null | cut -f1)
   [ -n "$key" ] || {
     printf 'iso-push: no ticket for this branch -- the PR stays unlinked\n' >&2
@@ -863,6 +866,27 @@ cmd_release() {
         || die "npm could not set version $version in package.json"
       git -C "$wt" add package.json
       [ -f "$wt/package-lock.json" ] && git -C "$wt" add package-lock.json
+    fi
+
+    # A repo's own hook numbers what it wants in the same commit: this skill
+    # knows nothing about the repo's packages. `.iso/release-hook` comes from
+    # the base (the worktree is a checkout of it), runs in the worktree, and is
+    # told the number before, the number now and the commit the range starts at
+    # (the release before this one, the range `cmd_bump` counted). It prints
+    # the paths it changed, one per line, and they join the commit; failing
+    # stops the release before anything is committed or pushed. No hook, no
+    # change.
+    if [ -x "$wt/.iso/release-hook" ]; then
+      local prevver hookfrom hookpaths hp
+      prevver=$(git show "origin/$base:VERSION" 2>/dev/null | tr -d '[:space:]') || prevver=""
+      hookfrom=$(last_release "origin/$base")
+      hookpaths=$(cd "$wt" && ./.iso/release-hook "$prevver" "$version" "$hookfrom") || {
+        git worktree remove --force "$wt"
+        die "the release hook failed — nothing was committed"
+      }
+      while IFS= read -r hp; do
+        [ -n "$hp" ] && git -C "$wt" add -- "$hp"
+      done <<<"$hookpaths"
     fi
 
     git -C "$wt" commit -q -m "chore(release): $version"

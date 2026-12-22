@@ -14,8 +14,7 @@ resolution, the transition gates — and never names a vendor.
 
 | kind | adapter |
 |---|---|
-| `multica` | `adapters/multica.sh` — the shipping adapter |
-| `none` | `adapters/none.sh` — every verb a successful no-op |
+| `none` | `adapters/none.sh` — the shipped adapter: every verb a successful no-op, so only the local ledger records the work |
 
 An unknown kind falls back to `none` and logs it, because tracking may never
 fail the run that invoked it.
@@ -33,27 +32,27 @@ place a `[redacted]` should depend on.
 
 Every write in `tracking.sh` is best-effort and exits 0, because tracking must
 never fail the run that called it. That is right for the run and wrong for the
-person reading the result: before this, an expired Multica session made `open`
+person reading the result: before this, an expired tracker session made `open`
 print nothing, and a skipped ticket looked identical to tracking being off.
 Four planning sessions across two days reported "the ticket did not open" and
 nobody could say why.
 
 **Say it, once, on stderr.** Before any write, `tracking.sh` asks the adapter
 `tk_ready`. If the board cannot take a write it prints one line —
-`tracking: Multica session expired - run \`multica login\`, then retry` — and
+`tracking: <tracker> session expired - sign in, then retry` — and
 exits 0 without trying. The two reasons are different fixes and are kept apart:
 
 | line says | cause | what to do |
 |---|---|---|
-| `session expired - run multica login` | the CLI token is dead | sign in, retry |
+| `session expired - sign in` | the CLI token is dead | sign in, retry |
 | `server unreachable` | network, or the VPS is down | do **not** send the user to log in |
 
 `tracking.sh ready` is the same check as a verb: silent and exit 0 when the
 board is fine, the line and exit 3 when it is not. A skill that can wait for the
 user uses it to ask rather than just report.
 
-**`multica auth status` exits 0 with a dead token.** Measured on CLI 0.10.0. The
-only signal is the advice it prints to stderr, so `tk_ready` reads the text, and
+**A tracker CLI's auth check can exit 0 with a dead token.** The
+only signal may be the advice it prints to stderr, so `tk_ready` reads the text, and
 fails *open* on wording it does not recognise: a guess about the CLI must never
 be what stops tracking. The same blindness is why `project list` used to parse a
 401 into zero projects and `open` gave up without a word.
@@ -64,16 +63,7 @@ CLI's own last line instead of nothing.
 
 **What the calling skill does with it.** Any `tracking:` line on stderr is
 repeated in the final report under `Tracking:`, never dropped. A `session
-expired` line also gets a question, in the same turn, never a stop-and-wait:
-`AskUserQuestion` — *"Sign in to Multica now?"* — with "I ran `multica login`,
-retry" and "Skip tracking this run". Retry means calling the same verb again;
-nothing was written the first time, so there is nothing to undo.
-
-**CLI and server versions.** The CLI is `/opt/homebrew/bin/multica` and the
-server is the `multica-backend` image on VPS-1; they are meant to run the same
-version, and `/hetzner-update multica` levels them. The adapter's flags were
-checked against 0.10.0 on 2026-11-18 (all present). When the CLI changes
-underneath it, the signal is `tracking:` lines, not silence.
+expired` line is not a stop-and-wait: tracking is skipped for that run. Nothing was written the first time, so there is nothing to undo; a later call simply retries.
 
 ## Keeping the board on track
 
@@ -96,6 +86,8 @@ difference, nothing when they agree. It looks back 14 days
 | `webhook` | the board has not synced the PR, so GitHub is not delivering | repair the App webhook, see below |
 | `status` | the plan says implemented, the ticket still `todo` or `in_progress` | `audit --fix` |
 | `ghost` | a ledger row whose ticket was deleted from the board | `audit --fix` |
+| `stuck` | `in_review`, the branch fully merged with nothing more to merge, so nothing will ever close it | `done '' <KEY>` when none of its work is uncommitted, else `rebranch <branch> <new-branch>` |
+| `move` | a plan is being worked on a new branch, and its ticket followed (done by `audit --fix` / `sync`) | nothing |
 
 `audit --fix` repairs only what needs no judgement: links PRs, drops ghost rows,
 moves a ticket to `in_review` when its plan is stamped implemented. Everything
@@ -104,7 +96,9 @@ that needs a sentence written is named, with its command, and never guessed.
 **It runs itself.** The `audit` SessionStart hook runs `audit --fix`, so its
 output arrives at the top of the session. When it prints lines, **act before
 the session ends**: run each command it names. They only add to the board or
-repair it, and a session that leaves them is how the drift came back.
+repair it, and a session that leaves them is how the drift came back. A `stuck`
+line is the one that needs a judgement first: look at what is uncommitted, and
+ask the user when it is not obvious.
 Pass `--title` and a stdin body when the default (the PR's title, the plan's
 `**Goal:**` line) is worse than a sentence you can write; the defaults are a
 floor.
@@ -112,7 +106,7 @@ floor.
 | verb | does |
 |---|---|
 | `adopt-plan <plan> [--title T] [--scope s] [--priority p]` | **the branch decides.** On a feature branch that already has a ticket, the plan joins it as a `queued` section and no ticket is made. On a base branch (where `/iso-plan` runs) it opens a ticket at `todo` (`in_review` when stamped implemented), so `/iso-write`'s `rebranch` moves it. Idempotent on the plan path. Body on stdin, else the plan's `**Goal:**` |
-| `adopt-pr <n> [--title T] [--scope s] [--plan p]` | opens a `done` ticket from a merged PR, with Branch property, labels, a landed comment, the PR linked and a landed ledger row. Idempotent on the branch. Refuses an unmerged PR: that belongs to `/iso-push` |
+| `adopt-pr <n> [--title T] [--scope s] [--plan p]` | opens a `done` ticket from a merged PR, with Branch property, labels, a landed comment, the PR linked and a landed ledger row. Idempotent on the branch. **A PR that executed an open ticket's plan is that ticket**: no new one is made, the PR is linked to it, and it is closed when no plan on it is unfinished (`--new` forces a separate ticket). Refuses an unmerged PR: that belongs to `/iso-push` |
 | `attach <KEY> <plan>...` | puts plan files on the ticket that already shipped them. No status change, no comment |
 
 **The branch decides the ticket, never the plan count.** Eight Laura plans written
@@ -125,6 +119,38 @@ keeping its briefing. The spec of a multi-phase rebuild can say "a branch per
 phase", but the branch the owner is actually on is what counts. Only when work
 moves to a branch that has no ticket does a new ticket open.
 
+**The ticket follows the work to a new branch.** When a feature branch with no
+ticket *executes* the plan of an open ticket (ticks a step or stamps its
+Status), and that ticket's own branch has nothing left to merge, the ticket
+moves to this branch. `sync` does it after every commit, `/iso-push` runs
+`follow` before it looks the key up, and `adopt-pr` applies the same test to a
+merged PR. Rewording a plan moves nothing, and neither does a diff that executes
+plans of two tickets. On 2026-11-26 FIRE-38's last phase was committed on
+`fix/linux-browser-tests`: the PR went out with no key, the audit said
+`adopt-pr 150`, that opened FIRE-50 for the same work, and FIRE-38 sat in
+`in_review` for five days on a branch that could never merge again.
+
+**A stuck ticket is reported, never closed.** `reconcile` ignores a merge older
+than the ticket's last reopening, rightly, and says so only in the log. The
+`stuck` audit line is what makes that visible (after
+`ISO_TRACKER_STUCK_HOURS`, 24 by default). It is not auto-closed because
+finished work that is still uncommitted looks the same.
+
+**Every commit syncs the ticket.** `/iso-commit` runs `tracking.sh sync` after the
+commit (and `audit --fix` runs it at session start). On the branch's ticket it
+adds a plan file the branch wrote that the ticket does not hold (queued, or done
+when stamped implemented), marks a queued plan done once its file says
+implemented, re-renders the description, and moves a `todo` / `in_progress`
+ticket to `in_review` when its current plan is implemented. It prints one line
+per change and writes nothing else. FIRE-38 sat stale through two finished plans
+and a new one before this existed. On a base branch it does nothing.
+
+**No session noise on tickets.** Nothing writes "session ended" or any other
+bookkeeping comment: `end` only removes the session file. A comment on a ticket
+is something the work said (plan added, plan queued, retro, a blocker), never
+that a terminal closed. The eleven old "session ended" comments were deleted on
+2026-11-19.
+
 **An empty body never erases a briefing.** Re-running `open` or `addplan` for a
 plan that is already on the ticket, with nothing on stdin, keeps the body on
 file. It used to blank it, which is how FIRE-38 lost its Phase 0 text.
@@ -135,12 +161,11 @@ never reported, and nothing older than the window is. A report that is wrong
 or old gets ignored, and then it is no report.
 
 **A ticket with no Pull requests block.** `/iso-push` puts the ticket key in the PR
-title, and Multica links it from the GitHub App webhook. When a landed ticket shows no
-PR, the webhook is the suspect, not the title: on 2026-11-18 the App still pointed at a
-host that no longer existed and five PRs went unlinked. `audit --fix` says `webhook`
-when it cannot link; diagnose and repair the App with
-`hetzner-update/scripts/github-app-api.sh`. A PR that carries no key is linked by hand
-with `multica issue pull-requests link <KEY> <pr-url>`.
+title, and the tracker links it from its GitHub integration's webhook. When a landed
+ticket shows no PR, the webhook is the suspect, not the title: on 2026-11-18 the
+integration still pointed at a host that no longer existed and five PRs went unlinked.
+`audit --fix` says `webhook` when it cannot link. A PR that carries no key is linked by
+hand with the tracker's own CLI.
 
 `scripts/tracking.sh` is called by the Claude Code session hooks for `reconcile`
 and `end`. The `iso-*` skills call it at their own boundaries, and you call it
@@ -398,7 +423,7 @@ them into the description too just creates a second copy that goes stale:
 | already a field | do not write in the description |
 |---|---|
 | `Branch` property, set at bind | "on branch feat/x" |
-| the linked pull requests (`multica issue pull-requests <key>`) | the PR link or number |
+| the linked pull requests (the tracker's PR list for the ticket) | the PR link or number |
 | labels | "this is backend work" |
 | priority | "this is urgent" |
 | assignee | "assigned to Iso" |
@@ -538,10 +563,11 @@ first — search covers titles, descriptions and comment bodies, so a conclusion
 that only ever landed in a comment is still findable.
 
 > **Known gap.** The adapter contract has no `tk_issue_search`, so this one step
-> reaches past the adapter to the vendor CLI — `multica issue search <words>` on
-> the shipping adapter. It is the only place in this skill that names a vendor,
-> and it will keep leaking until search joins the contract's verbs.
- Never search a bare
+> reaches past the adapter to the configured tracker's own CLI, if it has one;
+> with `none` there is nothing to search. It will keep leaking until search joins
+> the contract's verbs.
+
+Never search a bare
 number or an identifier like `WOR-412`: number-shaped queries rank number
 matches first and the prefix is not validated, so an identifier from another
 tracker surfaces an unrelated local issue at the top.
@@ -556,6 +582,6 @@ Announce every bind as `→ WOR-n`, so the board never grows silently.
 
 **Never** infer `blocked` — the only automatic writer is `/iso-write`, at its
 own halt, where the blockage is a fact it just recorded in a marker file. Every
-other kind of blockage lives outside anything the machinery can read. **Never** create a Multica agent, start the daemon, or add
+other kind of blockage lives outside anything the machinery can read. **Never** create a tracker agent, start a daemon, or add
 an autopilot or webhook trigger. This is outbound only: nothing on the board
 may cause execution here.

@@ -39,10 +39,10 @@ console.log(`✓ config/AGENTS.md → ${join(codexDir, "AGENTS.md")}`);
 // A 3rd element selects ONE skill from a multi-skill pack; omit it to install the whole pack.
 // Selecting a single skill also passes --full-depth so nested skills (e.g. a pack that
 // groups skills under category dirs) are found — without it the CLI only scans the repo root.
+// graphify is NOT here: iso-ai-init installs its skill from the CLI, so the two versions match.
 // IsaiaScope/ai is NOT here — its skills are deployed locally below for both supported agents.
 const packs = [
   ["juliusbrussee/caveman", ["claude-code", "codex"]],
-  ["safishamsi/graphify", ["claude-code", "codex"]],
   ["forrestchang/andrej-karpathy-skills", ["claude-code", "codex"]],
   ["mattpocock/skills", ["claude-code", "codex"]],
   ["crafter-station/skills", ["claude-code", "codex"], "intent-layer"],
@@ -100,10 +100,9 @@ for (const [agent, dir] of Object.entries(agentSkillsDir)) {
   }
 }
 
-// Prune dangling links left by a renamed or deleted skill. A rename (say
-// iso-multica-tracking -> iso-issue-tracking) otherwise leaves the old name behind
-// looking installed, which makes `iso-config doctor` miscount. Only broken
-// symlinks are removed — a real directory is never touched.
+// Prune dangling links left by a renamed or deleted skill. A rename otherwise
+// leaves the old name behind looking installed, which makes `iso-config doctor`
+// miscount. Only broken symlinks are removed — a real directory is never touched.
 for (const dir of Object.values(agentSkillsDir)) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (!entry.isSymbolicLink()) {

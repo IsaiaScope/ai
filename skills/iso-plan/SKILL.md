@@ -5,7 +5,7 @@ description: Planning-only chain. Runs brainstorming → grilling → (prototype
 
 # iso-plan
 
-Take a raw idea and turn it into a written implementation plan by running four skills in order. The only artefact is the plan file — nothing is implemented and nothing is committed. The one piece of state it writes is the Multica ticket that tracks the plan, and only inside a repo. When the plan is written, tell the user where it lives.
+Take a raw idea and turn it into a written implementation plan by running four skills in order. The only artefact is the plan file — nothing is implemented and nothing is committed. The one piece of state it writes is the ticket on the configured tracker that tracks the plan, and only inside a repo. When the plan is written, tell the user where it lives.
 
 ## Pipeline
 
@@ -22,7 +22,14 @@ Run each via the Skill tool, in order. The skills share this conversation's cont
 
 If the user passed an argument, it is the seed idea — hand it to brainstorming. If not, brainstorming starts from the conversation so far.
 
-**Repository documentation review.** Before writing a repo-scoped plan, follow its agent instructions and locate the relevant guidance under `docs/` (including guides, conventions, architecture and ADRs when present), plus area-specific READMEs and installed-version documentation as appropriate. Read the material relevant to the proposed changes, reconcile the plan with it, and flag conflicts or unresolved decisions to the user. Cite the relevant guidance in the plan and include the required implementation and validation steps. If `docs/` is absent, use the repository's other available guidance; do not require a particular folder layout or read unrelated documentation.
+**The project's documents decide the plan** (inside a repo). Read
+[the documentation gate](../iso-config/docs-gate.md) before step 1 and apply it:
+brainstorm and grill against the ADRs and guides that bear on the idea, so a
+design that breaks one is raised as a question while it is still cheap. Every
+signature, constant, fixture, path, import and name in the plan is written the
+way this project's documents and existing code write it, because `/iso-write`
+copies it. "Follow the conventions" in a task is a decision the plan did not
+make.
 
 1. **brainstorming** — invoke `superpowers:brainstorming`. Explore intent, requirements, and shape of the idea.
 
@@ -61,7 +68,21 @@ scripts/plan.sh gate     # -> no-repo | setup-done | setup-missing
 before=$(scripts/plan.sh newest)
 ```
 
-   Then invoke `superpowers:writing-plans` to turn the agreed design into a step-by-step plan file.
+   Then invoke `superpowers:writing-plans` to turn the agreed design into a step-by-step plan file, handing it the documents in scope so its code, names, constants and fixtures follow them. Then run step 5.
+
+5. **compliance** (inside a repo, always) — the gate's steps 1 to 5 on the
+   finished plan:
+
+```bash
+scripts/plan.sh docs "$after"         # every document in scope
+scripts/plan.sh docs-check "$after"   # must exit 0
+```
+
+   `$after` is the new plan file (see *Output*). Record, dispatch the fresh
+   reviewer on the plan, fix the plan for each finding, record the review.
+   **Done when** `docs-check` exits 0 and the review has no open finding; until
+   then there is no ticket and no summary. The summary says
+   `Docs: <n> applied, <n> not applicable, review <n> findings fixed`.
 
 ## Output
 
@@ -84,7 +105,7 @@ Read that file and extract, for the summary:
 
 ## Tracking
 
-Open the Multica ticket for this plan, before rendering the summary. This is the
+Open the ticket on the configured tracker for this plan, before rendering the summary. This is the
 only step in the chain that can judge scopes: a model is live and has just read
 the plan. A `SessionEnd` file scan can count `### Task N:` headings but cannot
 tell `be` from `ci`.
@@ -99,12 +120,10 @@ S=$(scripts/plan.sh tracker) || S=""   # empty when tracking cannot run
 ```
 
 **Silent applies to those two cases only.** A board that cannot be written —
-an expired Multica session, an unreachable server — is never skipped quietly:
+an expired tracker session, an unreachable server — is never skipped quietly:
 that is how the same "ticket did not open" went unexplained across four plans.
-When `ready` prints a line, show it, and for `session expired` ask in the same
-turn with `AskUserQuestion` ("Sign in to Multica now?": *I ran `multica login`,
-retry* / *Skip tracking this run*). On retry run `ready` again, then the open.
-On skip, carry on and put the line under `Tracking:` in the summary.
+When `ready` prints a line, show it, carry on without the ticket, and put the
+line under `Tracking:` in the summary.
 
 Tracking must never be able to fail a planning run. No ticket is a small loss; a
 `/iso-plan` that dies because a board was unreachable is a large one.

@@ -307,9 +307,16 @@ cmd_launch() {
   [ -x "$bin" ] || die "chrome not executable: $bin"
   cdp_up && { printf 'cdp already reachable on %s\n' "$(cdp_url)"; return 0; }
   mkdir -p "$dir"
-  nohup "$bin" --remote-debugging-port="$port" --user-data-dir="$dir" \
-    --no-first-run --no-default-browser-check >/dev/null 2>&1 &
-  printf 'launched pid %s\n' "$!"
+  local args=(--remote-debugging-port="$port" --user-data-dir="$dir" --no-first-run --no-default-browser-check)
+  if [ "$(platform)" = darwin ] && [[ "$bin" == *.app/Contents/MacOS/* ]]; then
+    # launchd starts it, so it is never the agent's descendant: agents reap those when a session restarts.
+    open -na "${bin%/Contents/MacOS/*}" --args "${args[@]}"
+    printf 'launched through launchd\n'
+  else
+    set -m  # own process group
+    nohup "$bin" "${args[@]}" >/dev/null 2>&1 &
+    printf 'launched pid %s\n' "$!"
+  fi
   local end=$((SECONDS+20))
   until cdp_up || [ "$SECONDS" -ge "$end" ]; do sleep 1; done
   cdp_up && printf 'cdp reachable on %s\n' "$(cdp_url)" || die "cdp did not come up on port $port"

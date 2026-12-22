@@ -52,7 +52,7 @@ Glossary of canonical terms for this repo. Definitions only — no implementatio
 
 **Overlay** — the repo config scope: a sparse document holding only the keys that differ from global, and a complete valid document at any size. An unknown or misspelled key is a hard error, never a silent fall-through to global. _Avoid_: partial config, patch, fragment.
 
-**Prerequisite** — an external binary a skill shells out to, classified by what can be done when it is absent: **auto** (installable without asking — `jq`, `gh`, `multica`), **manual** (the steps are printed for a human to run — `codex`, `claude`), **hard-cut** (no install path exists, so the skill stops — `herdr`). The classification, not the binary, is what the code branches on. _Avoid_: dependency, requirement.
+**Prerequisite** — an external binary a skill shells out to, classified by what can be done when it is absent: **auto** (installable without asking — `jq`, `gh`), **manual** (the steps are printed for a human to run — `codex`, `claude`), **hard-cut** (no install path exists, so the skill stops — `herdr`). The classification, not the binary, is what the code branches on. _Avoid_: dependency, requirement.
 
 **Readiness stamp** — the record in the global config that the prerequisite sweep passed, carrying the time it ran and the prerequisite-list version it ran against. Skills trust the stamp instead of re-probing; a version bump invalidates it, so adding a prerequisite re-triggers the check without anyone remembering to. _Avoid_: ready flag, health check, cache.
 

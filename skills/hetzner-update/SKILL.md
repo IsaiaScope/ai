@@ -1,6 +1,6 @@
 ---
 name: hetzner-update
-description: Align the version of a self-hosted open-source app between your Mac and a Hetzner VPS, upgrading whichever side is behind. Reads the software registry at ~/.config/hetzner/hetzner.json, compares both halves, classifies every release in between as safe or breaking, and stops for approval before crossing a breaking change. Takes a database backup before touching the server and verifies from the server's own logs afterwards. Use when invoked as /hetzner-update [app], or when asked to "update multica", "align versions with the VPS", "upgrade the self-hosted app", "is the server behind", or to check whether a self-hosted service and its local client have drifted.
+description: Align the version of a self-hosted open-source app between your Mac and a Hetzner VPS, upgrading whichever side is behind. Reads the software registry at ~/.config/hetzner/hetzner.json, compares both halves, classifies every release in between as safe or breaking, and stops for approval before crossing a breaking change. Takes a database backup before touching the server and verifies from the server's own logs afterwards. Use when invoked as /hetzner-update [app], or when asked to "update myapp", "align versions with the VPS", "upgrade the self-hosted app", "is the server behind", or to check whether a self-hosted service and its local client have drifted.
 ---
 
 # hetzner-update
@@ -78,7 +78,7 @@ Report every half as a table before doing anything else.
 | `unknown` | a `version_cmd` failed or printed something unparseable. Fix the registry entry, do not guess the version |
 
 A `version_cmd` that prints two lines is rejected rather than parsed. That is deliberate:
-`multica --version` prints a version line *and* a Go runtime line, and a lenient parser
+`myapp --version` can print a version line *and* a Go runtime line, and a lenient parser
 silently takes the wrong field.
 
 `companions_lagging` is **not** drift. Say so explicitly so it does not read as a problem.
@@ -137,9 +137,9 @@ the local version" names the target, so do not stop for a second yes just to rep
 That holds when every breaking flag is the version boundary alone (`0.5 -> 0.6`) and
 the release notes carry no `BREAKING`, `!:`, "action required" or manual-migration
 marker — read them for that, do not assume. A notes-based flag still stops here: name
-the release, quote what it claims breaks, and ask. Multica v0.5.2 -> v0.10.0 (15
+the release, quote what it claims breaks, and ask. A v0.5.2 -> v0.10.0 jump (15
 releases, four pre-1.0 minor boundaries, no marker in any of them) went through on
-exactly this reading, with Step 4's backup taken first.
+exactly this reading once, with Step 4's backup taken first.
 
 **A breaking change is never assumed acceptable.** Say which release breaks, say what the
 notes claim breaks, and ask whether to stop short of it or go through it. If the user
@@ -194,23 +194,18 @@ agree with you for the wrong reason.
 3. **Version, reported by the service itself** — a config endpoint, or the connection
    log showing what each client presented. Never the local binary.
 4. **Client session** — where the app has a CLI that writes to the service, confirm it
-   can still do so: for Multica, `multica auth status`, read as text. It exits 0 even
-   with a dead token and prints `Token is invalid or expired` to stderr, and a version
-   bump across many migrations is exactly when a session dies. If it did, say
-   `multica login` is needed; `iso-issue-tracking` reports the same condition as a
-   `tracking:` line and never skips it in silence. The desktop app keeps its own
-   profile (`--profile desktop-board.isaiariva.com`), so it can be signed in while the
-   CLI is not.
+   can still do so: run its auth-status command and read the output as text. Some CLIs
+   exit 0 even with a dead token and only print `Token is invalid or expired` to stderr,
+   and a version bump across many migrations is exactly when a session dies. If it did,
+   say a fresh login is needed. A desktop app may keep its own profile, so it can be
+   signed in while the CLI is not.
 5. **GitHub App webhook** — where the service links PRs to issues from GitHub events
-   (Multica does), confirm the App's webhook URL still names the host the service is
+   (some do), confirm the App's webhook URL still names the host the service is
    reachable on. A rename or move leaves the old URL pointing nowhere and GitHub drops
-   every event without a word: Multica stopped linking PRs after #92 (2026-10-30) and
-   nobody noticed until FIRE-37 showed an empty Pull requests block. Check:
-   `ssh <alias> "bash -s GET /app/hook/config" < scripts/github-app-api.sh` and
-   `... GET '/app/hook/deliveries?per_page=30'` for `status_code` 502/000. Fix with
-   `PATCH /app/hook/config`, then redeliver (`POST /app/hook/deliveries/<id>/attempts`);
-   GitHub keeps only 3 days of deliveries, so older PRs need a signed replay of the real
-   PR payload (see `multica-operations.md`).
+   every event without a word, so PRs silently stop linking. Check the App's webhook
+   config and its recent deliveries in GitHub (Settings -> Developer settings -> GitHub
+   Apps -> Advanced) for `status_code` 502/000. Fix the URL, then redeliver; GitHub keeps
+   only 3 days of deliveries, so older PRs need a signed replay of the real PR payload.
 6. **Companions** — level them if the user wants (`companions[].upgrade_cmd`), and say
    plainly that a lagging one breaks nothing.
 

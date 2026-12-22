@@ -32,10 +32,10 @@ if ! command -v uv >/dev/null 2>&1 && ! command -v pipx >/dev/null 2>&1; then
 fi
 
 if command -v uv >/dev/null 2>&1; then
-  uv tool install --upgrade graphifyy -q 2>&1 | tail -1 || true
+  uv tool install --upgrade 'graphifyy[pdf,office]' -q 2>&1 | tail -1 || true
   echo "graphify: installed/updated via uv"
 elif command -v pipx >/dev/null 2>&1; then
-  pipx install graphifyy >/dev/null 2>&1 || pipx upgrade graphifyy >/dev/null 2>&1 || true
+  pipx install 'graphifyy[pdf,office]' >/dev/null 2>&1 || pipx upgrade graphifyy >/dev/null 2>&1 || true
   echo "graphify: installed/updated via pipx"
 else
   echo "✗ uv install failed and pipx unavailable — cannot install graphify." >&2
@@ -47,6 +47,38 @@ if ! command -v graphify >/dev/null 2>&1; then
   echo "✗ graphify still not on PATH after install. Check ~/.local/bin is on PATH." >&2
   exit 1
 fi
+
+# 1b. The global /graphify skill must match the CLI just installed. Nothing else
+#     updates it, and an old `npx skills` copy (no .graphify_version) is a dump of
+#     the source repo: move it aside before installing over it.
+refresh_global_skill() {
+  local version claude="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/graphify"
+  local codex="${CODEX_HOME:-$HOME/.codex}/skills/graphify"
+  local md="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md" saved backup
+  version="$(graphify --version 2>/dev/null | awk '{print $2}' | tail -1)"
+  [ -n "$version" ] || return 0
+  [ "$(cat "$claude/.graphify_version" 2>/dev/null)" = "$version" ] \
+    && [ "$(cat "$codex/.graphify_version" 2>/dev/null)" = "$version" ] && return 0
+
+  if [ -e "$claude" ] && [ ! -f "$claude/.graphify_version" ]; then
+    mkdir -p "$HOME/.agents"
+    backup="$(mktemp -d "$HOME/.agents/graphify-skill.bak-XXXXXX")"
+    cp -RL "$claude/." "$backup/"
+    (cd "$HOME" && npx -y skills@latest remove graphify -g -y >/dev/null 2>&1) || true
+    rm -rf "$claude"
+    echo "graphify: old global skill moved to $backup"
+  fi
+
+  # The installer rewrites the /graphify lines a person may have edited.
+  saved="$(mktemp)"
+  grep -q '^# graphify' "$md" 2>/dev/null && cp "$md" "$saved"
+  graphify install --platform claude >/dev/null 2>&1 || echo "graphify: global claude skill install failed (non-fatal)"
+  graphify install --platform codex >/dev/null 2>&1 || echo "graphify: global codex skill install failed (non-fatal)"
+  [ -s "$saved" ] && cp "$saved" "$md"
+  rm -f "$saved"
+  echo "graphify: global skill updated to $version"
+}
+refresh_global_skill
 
 # 2. Native always-on integration (graphify's officially recommended setup),
 #    repo-scoped via --project. Writes a "## graphify" section into CLAUDE.md /
@@ -147,11 +179,26 @@ ignore_line() {
     echo "graphify: added $label to .gitignore"
   fi
 }
+ignore_line ".codex/skills/graphify/" "codex skill copy (.codex)"
 ignore_line "graphify-out/" "graphify-out/"
 ignore_line "/.graphify_*.json" "root scratch (.graphify_*.json)"
 ignore_line ".claude/skills/graphify/" "claude skill copy"
 ignore_line ".agents/skills/graphify/" "codex skill copy"
 ignore_line ".codex/hooks.json" "codex hook (machine-specific path)"
+
+# 4b. With core.hooksPath inside the repo, `graphify hook install` writes into a
+#     tracked folder, and its hooks hold this machine's interpreter path. Ignore a
+#     hook only when git does not track it and graphify's block is all it holds.
+hooks_dir="$(git config core.hooksPath || true)"
+if [ -n "$hooks_dir" ] && [ "${hooks_dir#/}" = "$hooks_dir" ]; then
+  for hook in "$hooks_dir"/post-*; do
+    [ -f "$hook" ] || continue
+    git ls-files --error-unmatch "$hook" >/dev/null 2>&1 && continue
+    grep -q '^# graphify-.*start' "$hook" || continue
+    awk '/^# graphify-.*start/{own=1} !own && NF && !/^#!/{extra=1} /^# graphify-.*end/{own=0} END{exit extra}' "$hook" \
+      && ignore_line "$hook" "graphify hook $hook"
+  done
+fi
 
 # 5. Sweep leftover root scratch. graphify drops pipeline intermediates as
 #    .graphify_*.json (detect/ast/analysis/extract/labels/semantic) in the repo

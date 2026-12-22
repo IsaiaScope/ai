@@ -48,6 +48,22 @@ printf 'feat(x): thing\n\n- did a thing\n' > "$d/msg"
 (cd "$d" && bash "$SH" stage >/dev/null 2>&1 && bash "$SH" commit msg >/dev/null 2>&1); \
   check "stage+commit succeeds" "$?" 0
 check "body preserved" "$(git -C "$d" log -1 --format=%b | tr -d '\n')" "- did a thing"
+
+# The commit brings the branch's ticket in line with its plans: it runs the
+# tracker's `sync` and shows what that printed. Never a failed commit.
+BINS=$(mktemp -d)
+printf '#!/usr/bin/env bash\necho "$@" >> "%s/calls"\necho "plan   X-1 <- p.md (queued)"\n' "$BINS" > "$BINS/tracking.sh"
+chmod +x "$BINS/tracking.sh"
+d=$(newrepo); ( cd "$d" && touch a.txt )
+printf 'feat(x): thing\n' > "$d/msg"
+out=$(cd "$d" && bash "$SH" stage >/dev/null 2>&1 && ISO_TRACKING_SH="$BINS/tracking.sh" bash "$SH" commit msg 2>&1)
+grep -qx 'sync' "$BINS/calls" && ok "commit runs tracking sync" || bad "commit did not sync the ticket"
+case "$out" in *"X-1 <- p.md"*) ok "commit shows what sync changed" ;; *) bad "sync output hidden: $out" ;; esac
+printf '#!/usr/bin/env bash\nexit 1\n' > "$BINS/tracking.sh"
+d=$(newrepo); ( cd "$d" && touch a.txt ); printf 'feat(x): thing\n' > "$d/msg"
+(cd "$d" && bash "$SH" stage >/dev/null 2>&1 && ISO_TRACKING_SH="$BINS/tracking.sh" bash "$SH" commit msg >/dev/null 2>&1); \
+  check "a failing sync never fails the commit" "$?" 0
+rm -rf "$BINS"
 # The old form here grepped a message nothing had touched, so it could only
 # ever return 0 -- it asserted git's behaviour, not this script's, and passed
 # even when the commit above had failed and there was nothing to read. The

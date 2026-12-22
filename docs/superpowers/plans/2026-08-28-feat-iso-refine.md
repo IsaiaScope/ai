@@ -27,8 +27,6 @@
 ```
 skills/iso-config/scripts/lib/config.sh          MODIFY  test.command default + overlay key
 skills/iso-config/scripts/lib/config.test.sh     MODIFY  3 assertions
-skills/iso-issue-tracking/scripts/tracking.sh    MODIFY  comment verb
-skills/iso-issue-tracking/scripts/tracking.test.sh MODIFY 4 assertions
 skills/iso-refine/SKILL.md                       CREATE  the skill
 skills/iso-refine/scripts/refine.sh              CREATE  dispatcher + preflight + scope + run
 skills/iso-refine/scripts/lib/phase.sh           CREATE  one phase: invoke, gate, revert, snapshot
@@ -117,85 +115,6 @@ Create or extend `docs/iso/config.json`:
 ```
 
 Verify: `bash -c \"$(cd . && ./skills/iso-config/scripts/config.sh get test.command)\"` runs the suite and exits 0.
-
----
-
-### Task 2: `tracking.sh` learns `comment`
-
-**Files:**
-- Modify: `skills/iso-issue-tracking/scripts/tracking.sh`
-- Test: `skills/iso-issue-tracking/scripts/tracking.test.sh`
-
-**Interfaces:**
-- Produces: `tracking.sh comment <KEY>` reads a body from stdin, redacts it, posts it. Always exits 0. Consumed by Task 8 through `iso_track`.
-
-- [ ] **Step 1: Write the failing assertions**
-
-Add a section to `tracking.test.sh`, modelled on the existing `retro` block which already stubs the CLI:
-
-```bash
-echo "comment"
-SC=$(mktemp -d); STUB_CALLS="$SC/calls"
-MB=$(mktemp -d)
-cat > "$MB/multica" <<'STUB'
-#!/usr/bin/env bash
-echo "$@" >> "$STUB_CALLS"
-cat > "$STUB_CALLS.body"
-STUB
-chmod +x "$MB/multica"
-S7=$(mktemp -d)
-printf 'summary line\ntoken mul_abcdefghijklmnop1234\n' \
-  | ( MULTICA_STATE_DIR="$S7" STUB_CALLS="$STUB_CALLS" PATH="$MB:/usr/bin:/bin" \
-      bash "$SH" comment FIRE-1 ) >/dev/null 2>&1
-check "comment exits 0" "$?" "0"
-grep -q 'issue comment add FIRE-1' "$STUB_CALLS" \
-  && ok "comment reached the board" || bad "comment never reached the board"
-grep -q 'summary line' "$STUB_CALLS.body" \
-  && ok "the body arrived" || bad "the body did not arrive"
-grep -q 'mul_abcdefghijklmnop1234' "$STUB_CALLS.body" \
-  && bad "a token reached the board unredacted" || ok "the body was redacted"
-: > "$STUB_CALLS"
-printf 'x\n' | ( MULTICA_STATE_DIR="$S7" PATH="$MB:/usr/bin:/bin" bash "$SH" comment ) >/dev/null 2>&1
-check "a missing key exits 0" "$?" "0"
-[ -s "$STUB_CALLS" ] && bad "a missing key still called the board" \
-  || ok "a missing key writes nothing"
-rm -rf "$SC" "$MB" "$S7"
-```
-
-- [ ] **Step 2: Run it and watch it fail**
-
-Run: `bash skills/iso-issue-tracking/scripts/tracking.test.sh`
-Expected: FAIL on "comment reached the board" — `comment` hits the `*)` arm and only logs "unknown subcommand".
-
-- [ ] **Step 3: Add the verb**
-
-Insert a new arm before the `*)` arm, next to `retro` which does the same thing for a different reason:
-
-```bash
-  # A skill reporting to a human wants that report on the ticket too, so it
-  # survives the terminal. Body on stdin rather than in argv: a summary is
-  # multi-line and argv is the one place a newline gets mangled.
-  #
-  # Through redact for the same reason retro is: this crosses from the machine
-  # to a board other people read, and a phase transcript can quote anything the
-  # working tree contains.
-  comment)
-    state_dir
-    key="${2:-}"
-    [ -n "$key" ] || { logf "comment needs <key>"; exit 0; }
-    redact | tk_issue_comment "$key" || logf "comment failed on $key"
-    ;;
-```
-
-- [ ] **Step 4: Run the suite**
-
-Run: `bash skills/iso-issue-tracking/scripts/tracking.test.sh`
-Expected: 180 passed, 0 failed.
-
-- [ ] **Step 5: Confirm the contract test still passes**
-
-Run: `bash skills/iso-issue-tracking/scripts/adapters/contract.test.sh`
-Expected: 35 passed, 0 failed. `tk_issue_comment` already exists in both adapters, so no adapter change is needed — this step is confirming that, not changing it.
 
 ---
 
@@ -776,7 +695,7 @@ Expected: 25 passed / 0, sweep green.
 - Test: `skills/iso-refine/scripts/refine.test.sh`
 
 **Interfaces:**
-- Consumes: `iso_track` from `iso-config/scripts/lib/track.sh`, `comment` from Task 2.
+- Consumes: `iso_track` from `iso-config/scripts/lib/track.sh`.
 - Produces: the summary on stdout; the same text posted to a ticket when one exists.
 
 - [ ] **Step 1: Write the failing assertions**

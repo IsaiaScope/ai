@@ -109,6 +109,20 @@ not only where or how, is a decision for Iso: ask with `AskUserQuestion`
 before editing. Then say in one line per change what you adjusted, or that the
 plan still matched.
 
+### Read the project's rules before the first test (always)
+
+[The documentation gate](../iso-config/docs-gate.md) is part of this run, not a
+final polish: code written first and checked later gets defended, not changed.
+
+```bash
+scripts/write.sh docs "$plan_path"    # every document in scope
+```
+
+Apply the gate's steps 1 to 3 now. A plan's `## Documentation checked` section
+is a starting point: the documents and the code may have moved since. Where a
+task's code breaks a document, rewrite the task to match it before executing.
+**Done when** every listed document is in the record.
+
 ## Step 2: Resolve the workspace mode
 
 Derive the branch name from the plan filename `YYYY-MM-DD-<type>-<slug>.md` — needed by the default and `--worktree` modes:
@@ -186,33 +200,18 @@ Hard constraints that override any commit guidance inside those skills:
 
 - **Do NOT commit.** Skip every "commit after task" / "commit at checkpoint" step. Changes accumulate in the working tree only.
 - Follow the plan's task ordering exactly.
+- Before creating or editing a file, hold it to the applied rules for its area and to how existing files of its kind are written. A plan's snippet that breaks either is corrected, not pasted.
 - For each task with a specified test: write the failing test → run it, confirm it fails as expected → write the minimal implementation → run it, confirm it passes.
 - Tasks without a test (config, docs, build edits) are implemented directly.
 - After finishing a task, tick its checkbox in `<plan_path>`: replace `- [ ]` with `- [x]` for that task's lines, in the original plan file.
 
-### Repository documentation review (after the last task, before the final test run)
+### Compliance review (after the last task, before the final test run)
 
-Once every task is implemented and before the final full test run, review the
-written code against the repository's own guidance, so it ends refined and
-compliant with the project, not only passing:
-
-- Follow the repo's agent instructions (`AGENTS.md`, `CLAUDE.md`), then locate
-  the relevant guidance under `docs/`: guides, conventions, architecture and
-  ADRs when present, plus area-specific READMEs and installed-version
-  documentation (a framework's bundled docs) as appropriate.
-- Read the material relevant to what this run changed, never unrelated
-  documentation. If `docs/` is absent, use the repository's other available
-  guidance; do not require a particular folder layout.
-- Reconcile the code with it: fix every place the new code breaks a rule
-  (naming, layout, constants, helpers, test conventions, error handling),
-  test-first where the fix changes behaviour. Update the guide or README the
-  change makes stale (a new module, env var, route or table).
-- Cite the guidance that shaped the code in the plan (its "Documentation
-  checked" section, or a new one), with the implementation and validation
-  steps it requires, and tick them as they are done.
-- Flag to Iso any conflict between the plan and the guidance, or any
-  decision the guidance leaves open, with `AskUserQuestion`; never resolve
-  one silently.
+Run `scripts/write.sh docs "$plan_path"` again: the files actually changed can
+bring more documents into scope. Add them to the record, then the gate's step 4:
+a fresh reviewer on the diff, every finding fixed, the review recorded in the
+plan. Update any guide, README, `CONTEXT.md` entry or ADR the change makes
+stale, and run the validation commands the applied documents require.
 
 Then run the final tests.
 
@@ -243,11 +242,17 @@ scripts/write.sh track progress "$plan_path"
 
 ## Step 5: Finalize (still no commit)
 
-After the last task's checkbox is ticked, stamp the plan file in-place. Insert immediately after the `**Goal:**` line:
+After the last task's checkbox is ticked, stamp the plan:
 
+```bash
+scripts/write.sh stamp "$plan_path"
 ```
-**Status:** implemented (uncommitted) @ <iso-timestamp>
-```
+
+It writes `**Status:** implemented (uncommitted) @ <time>` under the Goal only
+when the documentation record covers every document in scope and the compliance
+review has no open finding (the gate's step 5). It is the only way that line is
+written; never type it. **While it exits non-zero the run is not finished:** fix
+what each line names and run it again. A line you cannot clear is a Step 4 halt.
 
 Append a footer:
 
@@ -275,6 +280,7 @@ or not a PR exists; `/iso-push` is what later closes the ticket.
   Branch:  <branch>          (the current branch for --no-branch)
   Worktree: <path>           (only printed in --worktree mode)
   Plan:    <plan_path> (stamped)
+  Docs:    <n> applied, <n> not applicable · review: <n> findings fixed, <n> waived by user
   Files changed:
 <output of `git diff --stat`>
   Mixed:   <files holding both this plan's changes and ones already there, or "none">
