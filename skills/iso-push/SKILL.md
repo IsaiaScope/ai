@@ -298,6 +298,12 @@ a branch tip that a PR and CI have already passed.
    It also appends the branch's ticket to the body, and patches the body of a
    PR it reused when the line is missing — do not write that line by hand.
 
+   Before looking the ticket up it runs `tracking.sh follow`: work that moved to
+   this branch brings its ticket along. Repeat any `move` line it prints. When it
+   says `no ticket for this branch` but the branch carries work an open ticket
+   planned, point the ticket here first (`tracking.sh rebranch <old-branch>
+   <this-branch>`) and run the step again, so the PR is never ticketed twice.
+
 6. **Integrate the feature PR** — skip when `--no-merge`. Run
    `push.sh checks <n>`. Green or no CI configured → `push.sh integrate <branch> <base>`.
    Red → report the failing job, print `gh run view --log-failed`, and stop the
@@ -524,6 +530,23 @@ npm --prefix <worktree> version <v> --no-git-tag-version --allow-same-version
 `package-lock.json` — a lockfile left behind turns one drift into two. Both are
 staged. A repo carrying a `package.json` with no `npm` on PATH **refuses the
 release** rather than shipping a manifest it could not update.
+
+**A repo can number more than the root, through a release hook.** When the
+base carries an executable `.iso/release-hook`, `release` runs it in the
+worktree, after `VERSION` and `package.json` are written and before the
+commit:
+
+```bash
+.iso/release-hook <previous> <next> <range-from-sha>
+```
+
+`<previous>` is the base's `VERSION` before this release, `<next>` the new one,
+and `<range-from-sha>` the release before this one (the start of the range
+`bump` counted; empty on a first release). The hook prints the paths it changed,
+one per line, and each is staged into the release commit. It exits non-zero to
+stop the release: the worktree is removed and nothing is committed or pushed.
+No hook, no change. This skill knows nothing about what the hook edits (a
+monorepo's per-package versions, say); that is the repo's.
 
 ## Tags
 

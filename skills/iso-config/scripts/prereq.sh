@@ -21,7 +21,7 @@ ISO_PREREQ_VERSION=1
 
 # bin:class — auto (installable unattended), manual (auth-gated, print steps),
 # hardcut (no install path exists, the skill stops).
-ISO_PREREQS='git:auto jq:auto gh:auto multica:auto codex:manual claude:manual herdr:hardcut'
+ISO_PREREQS='git:auto jq:auto gh:auto codex:manual claude:manual herdr:hardcut'
 
 iso_prereq_class() {
   local e
@@ -40,7 +40,7 @@ iso_prereq_hint() {
       if command -v brew >/dev/null 2>&1; then printf 'brew install gh'  # portability-ok: guarded above
       else printf 'see https://github.com/cli/cli#installation'
       fi ;;
-    git|jq|multica) printf '%s %s' "$(iso_pkg_install)" "$1" ;;
+    git|jq) printf '%s %s' "$(iso_pkg_install)" "$1" ;;
     codex)  printf 'npm install -g @openai/codex, then: codex login' ;;
     claude) printf 'npm install -g @anthropic-ai/claude-code, then run: claude' ;;
     herdr)  printf 'no package exists — build it and put it on PATH' ;;

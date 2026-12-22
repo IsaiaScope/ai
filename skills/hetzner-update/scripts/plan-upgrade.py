@@ -4,8 +4,8 @@
 Answers one question: given what is installed now, how far can we move without
 crossing a breaking change? Prints JSON; the skill decides what to do with it.
 
-    plan-upgrade.py --repo multica-ai/multica --current v0.4.18
-    plan-upgrade.py --repo multica-ai/multica --current v0.4.18 --allow-breaking
+    plan-upgrade.py --repo owner/repo --current v0.4.18
+    plan-upgrade.py --repo owner/repo --current v0.4.18 --allow-breaking
 
 Exit codes: 0 plan produced (may be a no-op) · 2 bad input or unusable API reply.
 """

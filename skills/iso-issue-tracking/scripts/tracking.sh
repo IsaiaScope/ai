@@ -21,7 +21,7 @@ TRACKER_KIND=$(iso_config_get tracker.kind)
 # silently relocates an existing ledger, and the transition that follows
 # reports "no ticket for plan" against an empty file it just created.
 _ledger=$(iso_config_get tracker.ledger)
-STATE="${ISO_TRACKER_STATE_DIR:-${MULTICA_STATE_DIR:-${_ledger/#\~/$HOME}}}"
+STATE="${ISO_TRACKER_STATE_DIR:-${_ledger/#\~/$HOME}}"
 LEDGER="$STATE/tracked.json"
 PROJECTS="$STATE/projects.json"
 LABELS="$STATE/labels.json"
@@ -734,6 +734,148 @@ queue_plan() {
   return 0
 }
 
+# --- the ticket follows the work ----------------------------------------------
+# Work can leave the branch its ticket sits on. FIRE-38's last phase was
+# committed on a fresh branch: the old one had nothing left to merge, so the
+# ticket could never close, and the audit had a second ticket (FIRE-50) opened
+# for the same work. The plan file is what ties the two together.
+
+# stdin: a unified diff. Prints the plan files that change was EXECUTING: it
+# ticked a step or stamped a Status. Rewording a plan, or a docs sweep across
+# many plans, is not working on them and moves nothing.
+executed_plans() {
+  awk -v d="$(iso_config_get paths.plans)/" '
+    /^\+\+\+ / { f = $2; sub(/^b\//, "", f); next }
+    index(f, d) == 1 && /^\+(\*\*Status:\*\* |[[:space:]]*- \[[xX]\])/ && !seen[f]++ { print f }'
+}
+
+# stdin: plan paths. Prints the one open ticket that holds them; nothing when
+# there is none, or when there are several and choosing would be a guess.
+carrier_ticket() {
+  local f k found=""
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    k=$(ticket_for "$f" 2>/dev/null) || continue
+    [ "$(ledger_get "$k" | jq -r '.landed // false')" = "true" ] && continue
+    case " $found " in *" $k "*) ;; *) found="$found $k" ;; esac
+  done
+  set -- $found
+  [ "$#" -gt 1 ] && logf "carrier: several tickets hold these plans:$found -- moving none"
+  [ "$#" -eq 1 ] && printf '%s' "$1"
+  return 0
+}
+
+# True when the branch has no commit the base is missing (or is gone): nothing
+# on it is still waiting to merge.
+branch_spent() {
+  local br="$1" ib="$2" base ref n
+  base="origin/$ib"; git rev-parse --verify --quiet "$base" >/dev/null 2>&1 || base="$ib"
+  for ref in "$br" "origin/$br"; do
+    git rev-parse --verify --quiet "$ref" >/dev/null 2>&1 || continue
+    n=$(git rev-list --count "$base..$ref" 2>/dev/null) || return 1
+    [ "$n" = "0" ] || return 1
+  done
+  return 0
+}
+
+# Point a ticket's ledger row and Branch property at another branch. $3 is the
+# new `since`: merges older than it are not this ticket's.
+move_branch() {
+  local key="$1" newbr="$2" since="$3" row
+  row=$(ledger_get "$key"); [ -n "$row" ] || return 1
+  ledger_put "$key" "$(printf '%s' "$row" | jq -c --arg b "$newbr" --arg t "$since" \
+    'if .branch == $b then . else .branch = $b | .since = $t end' 2>/dev/null)"
+  ensure_property "$PROP_BRANCH" text \
+    && { tk_issue_property "$key" "$PROP_BRANCH" "$newbr" \
+         || logf "move_branch: branch property set failed on $key"; }
+  return 0
+}
+
+# On a feature branch with no ticket, whose changes execute the plan of an open
+# ticket whose own branch has nothing left to merge: that ticket moved here.
+follow_ticket() {
+  local br ib mb key old
+  br=$(iso_current_branch)
+  [ -n "$br" ] || return 0
+  iso_is_protected "$br" && return 0
+  ticket_for_branch >/dev/null 2>&1 && return 0
+  ib=$(integration_branch "$PWD"); [ -n "$ib" ] || ib=dev
+  mb=$(git merge-base HEAD "origin/$ib" 2>/dev/null || git merge-base HEAD "$ib" 2>/dev/null) || return 0
+  key=$(git diff --no-ext-diff --no-color --src-prefix=a/ --dst-prefix=b/ "$mb" -- "$(iso_config_get paths.plans)" 2>/dev/null \
+        | executed_plans | carrier_ticket)
+  [ -n "$key" ] || return 0
+  old=$(ledger_get "$key" | jq -r '.branch // empty')
+  [ -n "$old" ] && [ "$old" != "$br" ] || return 0
+  # A base branch holds tickets /iso-plan opened and /iso-write has not moved
+  # yet; it is always "spent", and moving off it is exactly right.
+  iso_is_protected "$old" || branch_spent "$old" "$ib" || return 0
+  move_branch "$key" "$br" "$(utc_now)" || return 0
+  logf "follow $key -> $br (was $old)"
+  echo "move   $key: its plan is being worked on $br -- the ticket follows (was $old)"
+}
+
+# Bring the ticket of the current branch back in line with the plan files, and
+# print one line per change. Runs after every commit (iso-commit) and on
+# `audit --fix`, so a plan written, finished or stamped implemented never waits
+# for someone to remember the ticket. Adds and repairs only; never comments.
+#  - a plan file this branch touched that no ticket holds joins the branch
+#    ticket (queued, or done when its file says implemented);
+#  - a queued plan whose file now says implemented becomes done;
+#  - a ticket still todo / in_progress / backlog whose current plan is
+#    implemented moves to in_review.
+sync_branch() {
+  local key ib mb pdir f st qs body entries held row cp changed=0 doneps desc sid
+  iso_is_protected "$(iso_current_branch)" && return 0
+  follow_ticket
+  key=$(ticket_for_branch | cut -f1); [ -n "$key" ] || return 0
+  ib=$(integration_branch "$PWD"); [ -n "$ib" ] || ib=dev
+  mb=$(git merge-base HEAD "origin/$ib" 2>/dev/null || git merge-base HEAD "$ib" 2>/dev/null || true)
+  pdir=$(iso_config_get paths.plans)
+  while IFS= read -r f; do
+    [ -f "$f" ] || continue
+    case "${f##*/}" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-*.md) ;; *) continue ;; esac
+    ticket_for "$f" >/dev/null 2>&1 && continue
+    body=$(sed -n 's/^\*\*Goal:\*\* //p' "$f" | head -1 | redact)
+    qs=queued; plan_is_implemented "$f" && qs="done"
+    queue_plan "$key" "$f" "$qs" "$body" \
+      && echo "plan   $key <- $f ($qs)"
+  done < <( { [ -n "$mb" ] && git diff --name-only "$mb" -- "$pdir"; git ls-files -o --exclude-standard -- "$pdir"; } 2>/dev/null | sort -u )
+
+  entries=$(plan_entries "$key"); doneps=""
+  while IFS= read -r f; do
+    [ -n "$f" ] && [ -f "$f" ] && plan_is_implemented "$f" && doneps="$doneps$f
+"
+  done < <(printf '%s' "$entries" | jq -r '.[] | select(.state == "queued") | .path')
+  if [ -n "$doneps" ]; then
+    row=$(ledger_get "$key")
+    entries=$(printf '%s' "$entries" | jq -c --arg l "$doneps" '
+      ($l | split("\n")) as $d
+      | map(if .state == "queued" and (.path as $p | $d | index($p)) then .state = "done" else . end)')
+    ledger_put "$key" "$(printf '%s' "$row" | jq -c --argjson e "$entries" '.plan = $e')"
+    changed=1
+    printf '%s' "$doneps" | while IFS= read -r f; do [ -n "$f" ] && echo "plan   $key: $f is implemented -- marked done"; done
+  fi
+  if [ "$changed" -eq 1 ]; then
+    if printf '%s' "$entries" | jq -e 'any(.[]; .state == "current" and ((.body // "") == ""))' >/dev/null 2>&1; then
+      logf "sync $key: current plan has no body on file, description not re-rendered"
+    else
+      desc=$(tk_issue_get_description "$key") || desc=""
+      sid=$(printf '%s' "$desc" | sed -n 's/.*claude --resume \([0-9a-f-]*\).*/\1/p' | head -1)
+      desc=$(render_body "${sid:-none}" "$([ -n "$sid" ] && echo claude || echo codex)" "" "$entries")
+      [ -n "$desc" ] && { printf '%s' "$desc" | tk_issue_describe "$key" || logf "sync: description update failed on $key"; }
+    fi
+  fi
+  cp=$(plan_current "$key")
+  if [ -n "$cp" ] && [ -f "$cp" ] && plan_is_implemented "$cp"; then
+    st=$(tk_issue_get_status "$key")
+    case "$st" in
+      todo|in_progress|backlog)
+        set_status "$key" in_review && echo "status $key was $st but its plan is implemented -- moved to in_review" ;;
+    esac
+  fi
+  return 0
+}
+
 # A board that cannot be written to is said out loud, once, before any write
 # tries. Every write below is best-effort and exits 0 on failure, which is right
 # for the run that called it and wrong for the person reading the result: an
@@ -742,7 +884,7 @@ queue_plan() {
 # `ready` is the same check as a verb, exit 3, for a skill that wants to ask the
 # user to sign in rather than just report it.
 case "${1:-}" in
-  open|addplan|replan|progress|review|blocked|retro|comment|bind|done|rebranch|ready|adopt-plan|adopt-pr|attach|audit)
+  open|addplan|replan|progress|review|blocked|retro|comment|bind|done|rebranch|ready|adopt-plan|adopt-pr|attach|audit|sync|follow)
     if ! why=$(tk_ready 2>/dev/null); then
       logf "board not ready: $why (${1})"
       printf 'tracking: %s\n' "$why" >&2
@@ -760,10 +902,10 @@ case "${1:-}" in
     payload=$(cat 2>/dev/null || true)
     sid=$(printf '%s' "$payload" | jq -r '.session_id // empty' 2>/dev/null)
     issue=$(bound_issue "$sid")
-    if [ -n "$issue" ]; then
-      comment_bg "$issue" "Claude Code session ended. Status unchanged - closure is decided by the reconciler when the branch merges."
-      rm -f "$(session_file "$sid")"
-    fi
+    # Only the session file goes. A "session ended" comment on every stop buried
+    # the real ones (plan added, plan queued, retro) in noise; the board says what
+    # the work did, never that a terminal closed.
+    [ -n "$issue" ] && rm -f "$(session_file "$sid")"
     ;;
 
   bind)
@@ -819,14 +961,9 @@ case "${1:-}" in
       || { logf "rebranch needs <identifier> <new-branch>"; exit 0; }
     key=$(ticket_for "$ident") \
       || { logf "rebranch: no ticket for $ident"; exit 0; }
-    row=$(ledger_get "$key")
     # A new branch restarts the clock the reconciler reads: an older merge made
     # from that branch name is not this ticket's.
-    ledger_put "$key" "$(printf '%s' "$row" | jq -c --arg b "$newbr" --arg t "$(utc_now)" \
-      'if .branch == $b then . else .branch = $b | .since = $t end' 2>/dev/null)"
-    ensure_property "$PROP_BRANCH" text \
-      && { tk_issue_property "$key" "$PROP_BRANCH" "$newbr" \
-           || logf "rebranch: branch property set failed on $key"; }
+    move_branch "$key" "$newbr" "$(utc_now)"
     logf "rebranch $key -> $newbr (from $ident)"
     ;;
 
@@ -1318,13 +1455,14 @@ case "${1:-}" in
   adopt-pr)
     state_dir
     n="${2:-}"; shift 2 2>/dev/null || shift $#
-    title=""; scope=""; priority=""; plans=""
+    title=""; scope=""; priority=""; plans=""; forcenew=0
     while [ $# -gt 0 ]; do
       case "$1" in
         --title)    title="${2:-}"; shift 2 ;;
         --scope)    scope="$scope ${2:-}"; shift 2 ;;
         --priority) priority="${2:-}"; shift 2 ;;
         --plan)     plans="$plans ${2:-}"; shift 2 ;;
+        --new)      forcenew=1; shift ;;
         *) logf "adopt-pr: ignoring unknown arg $1"; shift ;;
       esac
     done
@@ -1340,6 +1478,30 @@ case "${1:-}" in
     if [ -n "$held" ]; then
       tk_issue_prs "$held" | grep -q "^$n	" || tk_issue_pr_link "$held" "$url" || true
       echo "$held"; exit 0
+    fi
+    # A PR that executed the plan of an open ticket IS that ticket's work, moved
+    # to another branch. A second ticket would strand the first for good.
+    carrier=""
+    [ "$forcenew" -eq 1 ] || carrier=$(gh pr diff "$n" 2>/dev/null | executed_plans | carrier_ticket)
+    if [ -n "$carrier" ]; then
+      move_branch "$carrier" "$br" "$merged"
+      tk_issue_pr_link "$carrier" "$url" || logf "adopt-pr: link of #$n to $carrier not made"
+      printf '%s\n' "🏁 **Landed** · PR [#$n]($url)" \
+        "This ticket's plan shipped from \`$br\`." \
+        | redact | tk_issue_comment "$carrier" || logf "adopt-pr: comment failed on $carrier"
+      # Done only when no plan on the ticket is still unfinished.
+      open_plans=""
+      while IFS= read -r pp; do
+        [ -n "$pp" ] && [ -f "$pp" ] && ! plan_is_implemented "$pp" && open_plans="$open_plans $pp"
+      done < <(plan_entries "$carrier" | jq -r '.[] | select(.state == "current" or .state == "queued") | .path')
+      if [ -z "$open_plans" ]; then
+        set_status "$carrier" "done"
+        printf 'tracking: PR #%s carries the plan of %s -- same work, no new ticket; %s is done\n' "$n" "$carrier" "$carrier" >&2
+      else
+        printf 'tracking: PR #%s carries the plan of %s -- same work, no new ticket; left open for:%s\n' "$n" "$carrier" "$open_plans" >&2
+      fi
+      logf "adopt-pr $carrier: #$n $br carries its plan"
+      echo "$carrier"; exit 0
     fi
     [ -n "$title" ] || title=$(title_from_pr "$(printf '%s' "$pj" | jq -r '.title')")
     body=""; [ -t 0 ] || body=$(cat 2>/dev/null | redact | head -c 8000)
@@ -1459,10 +1621,50 @@ case "${1:-}" in
       else add "status $key is $st but its plan is implemented -- run: tracking.sh review \"$cp\""; fi
     done < <(jq -r 'to_entries[] | select((.value.landed // false) | not) | [.key, (.value.repo // "")] | @tsv' "$LEDGER" 2>/dev/null)
 
+    if [ "$fix" -eq 1 ]; then
+      while IFS= read -r l; do [ -n "$l" ] && add "$l"; done < <(sync_branch)
+    fi
+
+    # 6. A ticket that can no longer close by itself: in_review, its branch
+    # merged and holding nothing more. reconcile leaves it open when the merge
+    # is older than the reopening, and said so only in the log - FIRE-38 sat
+    # like that for five days. Reported, never closed: finished work that is
+    # still uncommitted looks the same, and only the session can tell.
+    ib=$(integration_branch "$repo_dir"); [ -n "$ib" ] || ib=dev
+    h="${ISO_TRACKER_STUCK_HOURS:-24}"
+    stale=$(date -u -v-"${h}"H +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d "-$h hours" +%Y-%m-%dT%H:%M:%SZ)
+    while IFS=$'\t' read -r key rrepo br since; do
+      [ -n "$key" ] || continue
+      { [ "$rrepo" != "-" ] && [ "$rrepo" != "$here" ]; } && continue
+      { [ "$br" = "-" ] || iso_is_protected "$br"; } && continue
+      # shellcheck disable=SC2071
+      { [ "$since" != "-" ] && [[ "$since" > "$stale" ]]; } && continue
+      num=$(printf '%s' "$prs" | jq -r --arg b "$br" '[.[]? | select(.headRefName == $b) | .number] | max // empty' 2>/dev/null)
+      [ -n "$num" ] || continue
+      branch_spent "$br" "$ib" || continue
+      { [ "$(iso_current_branch)" = "$br" ] && [ -n "$(git status --porcelain 2>/dev/null)" ]; } && continue
+      [ "$(tk_issue_get_status "$key")" = "in_review" ] || continue
+      add "stuck  $key is in_review but all of $br is merged (#$num), so nothing will close it -- if none of its work is uncommitted, run: tracking.sh done '' $key ; if the work moved, run: tracking.sh rebranch $br <new-branch>"
+    done < <(jq -r 'to_entries[] | select((.value.landed // false) | not) | [.key, (.value.repo // "-"), (.value.branch // "-"), (.value.since // "-")] | @tsv' "$LEDGER" 2>/dev/null)
+
     if [ -n "$lines" ]; then
       printf 'tracking: the board is off from the work. Each line names the command that closes it; run them, they only add to the board or repair it.\n%s' "$lines"
       logf "audit: $(printf '%s' "$lines" | grep -c .) item(s)"
     fi
+    ;;
+
+  # The ticket moves to the branch its plan is being worked on. iso-push runs it
+  # before looking the branch's ticket up; sync runs it after every commit.
+  follow)
+    state_dir
+    follow_ticket
+    ;;
+
+  # The ticket of this branch, brought in line with its plan files. iso-commit
+  # runs it after every commit.
+  sync)
+    state_dir
+    sync_branch
     ;;
 
   *) logf "unknown subcommand: ${1:-<none>}" ;;

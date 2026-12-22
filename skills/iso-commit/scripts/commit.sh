@@ -186,6 +186,11 @@ cmd_commit() {
 
   git --no-pager log -1 --format='%h %s'
 
+  # The commit may have written, finished or stamped a plan: bring the branch's
+  # ticket in line, so the board never waits for someone to remember it. Lines
+  # printed here say what changed. Never fails a commit that already exists.
+  iso_track sync 2>&1 || true
+
   # Last, and with its own exit code: the commit exists and passed the check
   # above, so this is a report on what it left out, not a failed commit.
   if [ -n "$missing" ]; then

@@ -39,8 +39,8 @@ software.<key>
 ```
 
 **`version_cmd` must print only the version.** The planner parses its stdout as semver, so
-do the extraction in the command. `multica --version` prints
-`multica 0.10.0 (commit: 2fcb424b7, ...)` — pipe it through `awk` rather than teaching the
+do the extraction in the command. `myapp --version` prints
+`myapp 0.10.0 (commit: 2fcb424b7, ...)` — pipe it through `awk` rather than teaching the
 planner every app's output format.
 
 **Two placeholders, both substituted before a command runs:**
@@ -56,41 +56,41 @@ hardcoded alias keeps working right up until the box is renamed — at which poi
 
 ---
 
-## Worked example — Multica
+## Worked example — `myapp`
 
-Multica is the case this skill was written against, and it exercises every field. It is a
-project board whose daemon runs on the Mac and whose server runs on VPS-1; the two speak a
-protocol with no stability guarantee before 1.0, which is why they are pinned together.
+`myapp` is a placeholder for a self-hosted app, and the example exercises every field. Its
+desktop client runs on the Mac and its server runs on the VPS; the two speak a protocol
+with no stability guarantee before 1.0, which is why they are pinned together.
 
 ```json
 {
   "software": {
-    "multica": {
+    "myapp": {
       "server": "main",
-      "repo": "multica-ai/multica",
+      "repo": "owner/repo",
       "pinned": "v0.10.0",
-      "release_notes_url": "https://github.com/multica-ai/multica/releases",
-      "notes": "Three binaries answer to 'multica'. The daemon is the one inside the app bundle; the Homebrew CLI is a separate tool that is no part of the pin. Never verify with a bare `multica --version` — $PATH resolves it to the CLI.",
+      "release_notes_url": "https://github.com/owner/repo/releases",
+      "notes": "Three binaries answer to 'myapp'. The daemon is the one inside the app bundle; the Homebrew CLI is a separate tool that is no part of the pin. Never verify with a bare `myapp --version` — $PATH resolves it to the CLI.",
 
       "local": {
-        "version_cmd": "'/Applications/Multica.app/Contents/Resources/app.asar.unpacked/resources/bin/multica' --version | awk 'NR==1{print $2}'",
+        "version_cmd": "'/Applications/MyApp.app/Contents/Resources/app.asar.unpacked/resources/bin/myapp' --version | awk 'NR==1{print $2}'",
         "self_updating": true
       },
 
       "remote": {
-        "version_cmd": "ssh {alias} 'docker ps --no-trunc --filter name=multica-backend | tail -1 | tr -s \" \" | cut -d\" \" -f2 | cut -d: -f2'",
-        "upgrade_cmd": "ssh {alias} \"python3 - <composeId> MULTICA_IMAGE_TAG {version}\" < ~/.claude/skills/hetzner-update/scripts/dokploy-set-env.py",
-        "verify_cmd": "curl -s https://board.isaiariva.com/api/config | python3 -c 'import json,sys; print(json.load(sys.stdin)[\"server_version\"])'"
+        "version_cmd": "ssh {alias} 'docker ps --no-trunc --filter name=myapp-backend | tail -1 | tr -s \" \" | cut -d\" \" -f2 | cut -d: -f2'",
+        "upgrade_cmd": "ssh {alias} \"python3 - <composeId> MYAPP_IMAGE_TAG {version}\" < ~/.claude/skills/hetzner-update/scripts/dokploy-set-env.py",
+        "verify_cmd": "curl -s https://myapp.example.com/api/config | python3 -c 'import json,sys; print(json.load(sys.stdin)[\"server_version\"])'"
       },
 
-      "backup_cmd": "ssh {alias} 'TS=$(date +%Y%m%d-%H%M%S); docker exec multica-postgres pg_dump -U multica -d multica --clean --if-exists | gzip > /opt/multica/pre-upgrade-$TS.sql.gz; echo /opt/multica/pre-upgrade-$TS.sql.gz'",
-      "backup_verify_cmd": "ssh {alias} 'F=$(ls -t /opt/multica/pre-upgrade-*.sql.gz | head -1); gzip -t \"$F\" && zcat \"$F\" | grep -c \"^CREATE TABLE\"'",
+      "backup_cmd": "ssh {alias} 'TS=$(date +%Y%m%d-%H%M%S); docker exec myapp-postgres pg_dump -U myapp -d myapp --clean --if-exists | gzip > /opt/myapp/pre-upgrade-$TS.sql.gz; echo /opt/myapp/pre-upgrade-$TS.sql.gz'",
+      "backup_verify_cmd": "ssh {alias} 'F=$(ls -t /opt/myapp/pre-upgrade-*.sql.gz | head -1); gzip -t \"$F\" && zcat \"$F\" | grep -c \"^CREATE TABLE\"'",
 
       "companions": [
         {
           "name": "homebrew CLI",
-          "version_cmd": "/opt/homebrew/bin/multica --version | awk 'NR==1{print $2}'",
-          "upgrade_cmd": "brew update && brew upgrade multica"
+          "version_cmd": "/opt/homebrew/bin/myapp --version | awk 'NR==1{print $2}'",
+          "upgrade_cmd": "brew update && brew upgrade myapp"
         }
       ]
     }
@@ -104,7 +104,7 @@ protocol with no stability guarantee before 1.0, which is why they are pinned to
   itself. There is no way to hold it at a version, so when the local half is ahead the only
   move is bringing the server up. When it is *behind*, the skill must stop and ask the user
   to update the app, never downgrade the server to meet it.
-- **`brew update` inside the companion's upgrade** — a bare `brew upgrade multica` reports
+- **`brew update` inside the companion's upgrade** — a bare `brew upgrade myapp` reports
   `already installed` while the tap's index is stale, which looks exactly like a no-op that
   was not needed.
 - **`backup_verify_cmd` counts tables** — `pg_dump` can exit 0 having written a truncated
@@ -117,8 +117,8 @@ protocol with no stability guarantee before 1.0, which is why they are pinned to
   `{alias}`/`{version}` substitution would mangle a Go template.
 - **`pull` before the swap** — `docker pull` the new backend and web images over ssh
   first, so a bad tag fails while the old version is still serving.
-- **The CLI's session is not the pin** — `multica auth status` exits 0 with a dead token,
-  so an aligned version says nothing about whether the CLI can write to the board. Check
+- **The CLI's session is not the pin** — an auth-status command can exit 0 with a dead token,
+  so an aligned version says nothing about whether the CLI can write to the service. Check
   the text (see SKILL.md, Step 6).
 - **`verify_cmd` asks the service** — the running server reports its own version over HTTP.
   Anything read locally can be a different binary that happens to agree.
@@ -136,6 +136,6 @@ protocol with no stability guarantee before 1.0, which is why they are pinned to
    # right
    0.10.0
    # wrong — the planner cannot parse this
-   multica 0.10.0 (commit: 2fcb424b7, built: 2026-11-16T10:27:22Z)
+   myapp 0.10.0 (commit: 2fcb424b7, built: 2026-11-16T10:27:22Z)
    ```
 4. Run `/hetzner-update <key> --check`. It reads and reports without changing anything.

@@ -5,8 +5,8 @@ Resolves {alias} from the fleet, runs each version_cmd, and prints what
 is actually installed. Read-only: it runs nothing from upgrade_cmd or
 backup_cmd, so it is always safe to call.
 
-    read-state.py multica
-    read-state.py multica --print-cmds     # show resolved commands, run nothing
+    read-state.py myapp
+    read-state.py myapp --print-cmds     # show resolved commands, run nothing
     read-state.py --list
 """
 
