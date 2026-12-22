@@ -21,6 +21,11 @@ Invocation: `/iso-browser [status | doctor | setup | launch]`. Default `status`.
 
 All four run `scripts/browser.sh`. This file describes the surface; it holds no logic.
 
+**Start the browser only with `launch`.** A Chrome started straight from the
+agent's shell can die when the agent's session restarts, taking a half-finished
+sign-in with it; `launch` hands it to the system instead (on macOS). If the
+browser is gone, run `launch` again before anything else.
+
 ## The rule that matters
 
 **Never type credentials into an automated browser.** Attach to a session the

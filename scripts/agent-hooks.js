@@ -38,10 +38,7 @@ const loadHooks = (path = HOOKS_JSON) => JSON.parse(readFileSync(path, "utf8"));
 // Matched only to adopt a hook installed before markers existed, so the first
 // run after this change stamps the marker on rather than appending a duplicate.
 // Never consulted to decide whether a hook is stale.
-const LEGACY_PATHS = [
-  "iso-multica-tracking/scripts/multica-session.sh",
-  "iso-issue-tracking/scripts/tracking.sh",
-];
+const LEGACY_PATHS = ["iso-issue-tracking/scripts/tracking.sh"];
 
 const marker = (name) => `# iso-hook:${name}`;
 

@@ -21,7 +21,7 @@ echo "defaults"
 cd "$tmp" || exit 1
 check "development default"  "$(iso_config_get branches.development)" "dev"
 check "plans path default"   "$(iso_config_get paths.plans)"          "docs/superpowers/plans"
-check "tracker default"      "$(iso_config_get tracker.kind)"         "multica"
+check "tracker default"      "$(iso_config_get tracker.kind)"         "none"
 # The editor is a third swappable external tool, alongside tracker and terminal.
 # Global scope only: a binary path describes a machine, and the repo overlay
 # accepts branches/paths/test and nothing else.
@@ -47,7 +47,7 @@ printf '%s\n' '{"branches":{"default":"prod"}}' > "$repo/docs/iso/config.json"
 cd "$repo" || exit 1
 check "overlay overrides global"    "$(iso_config_get branches.default)"     "prod"
 check "sibling key survives merge"  "$(iso_config_get branches.pr_base)"     "dev"
-check "other sections survive"      "$(iso_config_get tracker.kind)"         "multica"
+check "other sections survive"      "$(iso_config_get tracker.kind)"         "none"
 
 echo "overlay validation"
 printf '%s\n' '{"branches":{"defualt":"prod"}}' > "$repo/docs/iso/config.json"

@@ -34,7 +34,7 @@ contains "cli/cli" "$(PATH=/nonexistent iso_prereq_hint gh)" \
 
 echo "sweep"
 bin=$(mktemp -d)
-for b in jq gh multica codex claude herdr git; do printf '#!/bin/sh\n' > "$bin/$b"; chmod +x "$bin/$b"; done
+for b in jq gh codex claude herdr git; do printf '#!/bin/sh\n' > "$bin/$b"; chmod +x "$bin/$b"; done
 out=$(PATH="$bin" iso_prereq_sweep); rc=$?
 check "all present -> rc 0" "$rc" "0"
 contains "ok jq" "$out" && ok "reports jq ok" || bad "reports jq ok"

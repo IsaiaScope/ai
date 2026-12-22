@@ -28,5 +28,11 @@
     "scope": "repo",
     "enabled": true,
     "command": ["bash", "templates/graphify-init.sh"]
+  },
+  {
+    "id": "agent-layout",
+    "scope": "repo",
+    "enabled": true,
+    "command": ["node", "templates/agent-layout.js"]
   }
 ]
