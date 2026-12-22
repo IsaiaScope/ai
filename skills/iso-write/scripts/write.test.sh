@@ -123,7 +123,7 @@ if [ -x "$TSH" ]; then
   PL=docs/superpowers/plans/2026-05-26-feat-thing.md
   printf '{"WRT-1":{"repo":"scratch","branch":"dev","project":"p","opened_by":"iso","plan":"%s"}}\n' \
     "$PL" > "$ISO_TRACKER_STATE_DIR/tracked.json"
-  # No multica on PATH: the ledger write must still happen, because the board
+  # No tracker CLI on PATH: the ledger write must still happen, because the board
   # write is best-effort and must not gate it.
   ( cd "$r" && ISO_TRACKER_STATE_DIR="$ISO_TRACKER_STATE_DIR" PATH=/usr/bin:/bin \
       bash "$SH" resolve "$PL" ) >/dev/null 2>&1

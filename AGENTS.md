@@ -49,7 +49,6 @@ plugins/                            — one subdir per marketplace plugin (route
 
 `scripts/install.js` installs these upstream skill packs globally for both `claude-code` and `codex`:
 - `juliusbrussee/caveman` — token-compressed communication
-- `safishamsi/graphify` — codebase → knowledge graph
 - `forrestchang/andrej-karpathy-skills` — LLM coding guidelines
 - `mattpocock/skills` — planning/debugging/TDD workflows
 - `crafter-station/skills` (`--skill intent-layer`) — hierarchical AGENTS.md context engineering

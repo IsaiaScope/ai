@@ -61,7 +61,7 @@ iso_defaults() {
   "test": {
     "command": null
   },
-  "tracker":  { "kind": "multica", "ledger": "~/.claude/multica" },
+  "tracker":  { "kind": "none", "ledger": "~/.claude/tracker" },
   "terminal": { "kind": "herdr" },
   "editor":   { "kind": "borumi", "bin": "/Applications/Borumi.app/Contents/MacOS/borumi" },
   "agents": {

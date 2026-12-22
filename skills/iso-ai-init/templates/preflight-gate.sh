@@ -35,6 +35,8 @@ echo "[global] caveman setup            : run"
 echo "[global] MCP shrink (allowlist)   : run"
 if [ "$IN_GIT_REPO" = true ]; then
   echo "[repo  ] graphify wiring          : run   (inside git repo)"
+  echo "[repo  ] agent layout             : run   (inside git repo)"
 else
   echo "[repo  ] graphify wiring          : SKIP  (not a git repo)"
+  echo "[repo  ] agent layout             : SKIP  (not a git repo)"
 fi

@@ -140,5 +140,32 @@ out=$(run setup)
 has "toml: prints a snippet"  "$out" "[mcp_servers.chrome-devtools]"
 is  "toml: file untouched"    "$(cat "$SB/.codex/config.toml")" "$before"
 
+# --- the launched browser outlives the agent's process group ----------------
+sandbox - -
+mkdir -p "$SB/bin"
+printf '#!/bin/sh\nps -o pgid= -p $$ > "%s/pgid"\n' "$SB" > "$SB/bin/chrome"
+printf '#!/bin/sh\n[ -s "%s/pgid" ]\n' "$SB" > "$SB/bin/curl"
+chmod +x "$SB/bin/chrome" "$SB/bin/curl"
+printf '{"browser":{"profile_dir":"%s/p","executable":{"darwin":"%s","linux":"%s","windows":"%s"}}}' \
+  "$SB" "$SB/bin/chrome" "$SB/bin/chrome" "$SB/bin/chrome" > "$SB/.config/iso/iso.json"
+PATH="$SB/bin:$PATH" run launch >/dev/null
+mine=$(ps -o pgid= -p $$ | tr -d ' '); theirs=$(tr -d ' ' < "$SB/pgid")
+[ -n "$theirs" ] && [ "$theirs" != "$mine" ] && ok "launch: own process group" \
+  || bad "launch: own process group" "browser group [$theirs], caller group [$mine]"
+
+# --- on macOS an app bundle is started by launchd, not as our child ----------
+if [ "$(uname -s)" = Darwin ]; then
+  sandbox - -
+  mkdir -p "$SB/bin" "$SB/Fake.app/Contents/MacOS"
+  printf '#!/bin/sh\n' > "$SB/Fake.app/Contents/MacOS/chrome"
+  printf '#!/bin/sh\necho "$@" > "%s/opened"\n' "$SB" > "$SB/bin/open"
+  printf '#!/bin/sh\n[ -s "%s/opened" ]\n' "$SB" > "$SB/bin/curl"
+  chmod +x "$SB/Fake.app/Contents/MacOS/chrome" "$SB/bin/open" "$SB/bin/curl"
+  printf '{"browser":{"profile_dir":"%s/p","executable":{"darwin":"%s"}}}' \
+    "$SB" "$SB/Fake.app/Contents/MacOS/chrome" > "$SB/.config/iso/iso.json"
+  PATH="$SB/bin:$PATH" run launch >/dev/null
+  has "launch: through launchd" "$(cat "$SB/opened" 2>/dev/null)" "-na $SB/Fake.app --args --remote-debugging-port="
+fi
+
 printf '\n%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

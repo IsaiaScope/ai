@@ -1,9 +1,9 @@
 # Iso config is two scopes merged per key, with a sparse repo overlay
 
 The eleven `iso-*` skills hardcode the author. Branch vocabulary (`dev`, `test`,
-`prod`) appears across twenty files; `multica` is named twenty-four times as
-though it were the only issue tracker; `herdr` fourteen times as though it were
-the only terminal; the ledger sits at a literal `$HOME/.claude/multica`. Three
+`prod`) appears across twenty files; one issue tracker is named throughout as
+though it were the only one; `herdr` fourteen times as though it were
+the only terminal; the ledger sits at a literal path under `$HOME/.claude`. Three
 skills reach a sibling through `$HOME/.claude/skills/iso-tracking/...`,
 a path that resolves under one of the four install topologies the skills
 actually ship through and silently fails under the rest.
@@ -54,7 +54,7 @@ allowlist lives in `ISO_OVERLAY_KEYS` in `iso-config/scripts/lib/config.sh`.
 
 ### Prerequisites are classified, not merely checked
 
-Absence is not one condition. `jq`, `gh` and `multica` install without asking;
+Absence is not one condition. `jq` and `gh` install without asking;
 `codex` and `claude` are auth-gated, so their steps get printed for a human;
 `herdr` is a personal build under `~/.local/bin` with no package, so it stops
 the skill. The code branches on the classification, never on the binary.
@@ -156,7 +156,7 @@ the last place a `[redacted]` should depend on.
   third kind by configuration alone would require every one of those branches
   to have a tested fallback for an agent nobody has run.
 
-- **Only two adapters ship.** `multica` and `none`. A GitHub Issues adapter is
+- **Only one adapter ships.** `none`. A GitHub Issues adapter is
   writable from `docs/agents/issue-tracker.md`, which already documents the `gh`
   calls, but writing it now would mean testing a board nobody files work on. The
   contract test is the deliverable that makes it cheap later, not the adapter.

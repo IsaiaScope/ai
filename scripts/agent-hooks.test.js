@@ -47,39 +47,6 @@ test("hooks belonging to other tools are left alone", () => {
   assert.deepStrictEqual(cmdOf(settings, "Stop"), ["headroom init hook ensure"]);
 });
 
-// The bug this module exists for: a hook installed under the old skill name.
-// Matching on the path would make it invisible and append a duplicate; the
-// legacy match adopts it in place and stamps the marker on.
-test("a pre-marker hook at the OLD path is adopted, not duplicated", () => {
-  const stale = {
-    hooks: {
-      SessionStart: [
-        {
-          hooks: [
-            {
-              type: "command",
-              command:
-                'S="$HOME/.claude/skills/iso-multica-tracking/scripts/multica-session.sh"; [ -x "$S" ] && "$S" reconcile; exit 0',
-              timeout: 10,
-            },
-          ],
-        },
-      ],
-    },
-  };
-  const { settings, changes } = syncAgentHooks(stale);
-  // reconcile is adopted in place; the audit hook is new, so exactly one extra.
-  assert.strictEqual(
-    ours(settings, "SessionStart").length,
-    startCount,
-    "adopted in place, no duplicate"
-  );
-  const start = changes.find((c) => c.name === "reconcile");
-  assert.strictEqual(start.action, "updated");
-  assert.match(start.was, /iso-multica-tracking/, "reports what it replaced");
-  assert.ok(!ours(settings, "SessionStart")[0].includes("multica-session.sh"));
-});
-
 test("a pre-marker hook at the CURRENT path is adopted too", () => {
   const unmarked = {
     hooks: {

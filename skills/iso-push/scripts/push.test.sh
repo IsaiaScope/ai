@@ -568,6 +568,51 @@ check "feat/r did not move" "$(git -C "$d" rev-parse HEAD)" "$branchwas"
 check "no worktree left behind even on the failure path" \
   "$(git -C "$d" worktree list | wc -l | tr -d ' ')" "1"
 
+# A repo's own release hook (`.iso/release-hook <previous> <next> <range-from>`),
+# run in the release worktree: what it prints joins the release commit. The
+# skill knows nothing about the repo's packages; the hook does.
+withhook() {
+  local d="$1" body="$2" wt
+  wt="$(mktemp -d)/wt"
+  git -C "$d" fetch -q origin dev
+  git -C "$d" worktree add -q --detach "$wt" "origin/dev"
+  mkdir -p "$wt/.iso" "$wt/packages/a"
+  printf '%s\n' '{ "version": "1.0.0" }' > "$wt/packages/a/package.json"
+  printf '#!/usr/bin/env bash\n%s\n' "$body" > "$wt/.iso/release-hook"
+  chmod +x "$wt/.iso/release-hook"
+  git -C "$wt" add -A
+  git -C "$wt" commit -q -m "chore: a release hook"
+  git -C "$wt" push -q origin "HEAD:refs/heads/dev"
+  git -C "$d" worktree remove --force "$wt"
+  git -C "$d" fetch -q origin dev
+}
+echo "release hook:"
+d=$(newrepo); mkbranch "$d" dev
+setversion "$d" dev 0.3.2
+fromwas=$(git -C "$d" log -1 --format=%H origin/dev -- VERSION)
+withhook "$d" 'printf "%s %s %s\n" "$1" "$2" "$3" > packages/a/package.json; echo packages/a/package.json'
+(cd "$d" && bash "$SH" release 0.4.0 "$msg" >/dev/null 2>&1)
+check "the hook's printed file is in the release commit" \
+  "$(git -C "$d" show origin/release/v0.4.0:packages/a/package.json 2>/dev/null)" "0.3.2 0.4.0 $fromwas"
+check "the release commit holds VERSION and the hook's file only" \
+  "$(git -C "$d" show --name-only --format= origin/release/v0.4.0 2>/dev/null | tr '\n' ' ')" "VERSION packages/a/package.json "
+
+d=$(newrepo); mkbranch "$d" dev
+setversion "$d" dev 0.3.2
+withhook "$d" 'echo "hook broke" >&2; exit 1'
+(cd "$d" && bash "$SH" release 0.4.0 "$msg" >/dev/null 2>&1)
+check "a failing hook stops the release" "$?" 1
+check "a failing hook pushes no release branch" \
+  "$(git -C "$d" ls-remote --heads origin release/v0.4.0 | wc -l | tr -d ' ')" "0"
+check "a failing hook leaves no worktree behind" \
+  "$(git -C "$d" worktree list | wc -l | tr -d ' ')" "1"
+
+d=$(newrepo); mkbranch "$d" dev
+setversion "$d" dev 0.3.2
+(cd "$d" && bash "$SH" release 0.4.0 "$msg" >/dev/null 2>&1)
+check "no hook: the release commit holds VERSION only" \
+  "$(git -C "$d" show --name-only --format= origin/release/v0.4.0 2>/dev/null | tr '\n' ' ')" "VERSION "
+
 d=$(newrepo); mkbranch "$d" dev
 (cd "$d" && bash "$SH" release 0.4 "$msg" >/dev/null 2>&1); check "rejects non-semver version" "$?" 1
 empty=$(mktemp)

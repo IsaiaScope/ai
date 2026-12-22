@@ -8,7 +8,7 @@
 
 **Architecture:** A new `iso-config` skill owns `scripts/lib/config.sh`. Sibling skills source it by a path resolved from `${BASH_SOURCE[0]}`, which works under all four install topologies. Configuration merges per key from `~/.config/iso/iso.json` (global) and a sparse repo overlay. Prerequisites are classified auto / manual / hard-cut, swept once by `doctor`, and recorded as a versioned readiness stamp.
 
-**Tech Stack:** Bash (`set -euo pipefail`), `jq` for all JSON, `git`, `gh`. No frameworks: tests are assertion scripts in the shape of `skills/iso-tracking/scripts/tracking.test.sh` (named `multica-session.test.sh` until Task 9).
+**Tech Stack:** Bash (`set -euo pipefail`), `jq` for all JSON, `git`, `gh`. No frameworks: tests are assertion scripts in the shape of `skills/iso-tracking/scripts/tracking.test.sh`.
 
 **Spec:** `docs/adr/0004-iso-config-two-scope-overlay.md`. Vocabulary in `CONTEXT.md` (Iso config, Config scope, Overlay, Prerequisite, Readiness stamp, Run artifact).
 
@@ -43,7 +43,7 @@ The full document, with today's hardcoded values as the defaults:
     "specs": "docs/superpowers/specs",
     "artifacts": "docs/iso/logs"
   },
-  "tracker":  { "kind": "multica", "ledger": "~/.claude/multica" },
+  "tracker":  { "kind": "none" },
   "terminal": { "kind": "herdr" },
   "identity": { "org": "IsaiaScope", "marketplace": "marketonfire" },
   "agents": {
@@ -77,10 +77,6 @@ that did not come from `test`.
 | `skills/iso-config/scripts/prereq.sh` | The prerequisite table and the classified sweep. |
 | `skills/iso-config/scripts/prereq.test.sh` | Assertions for each classification branch. |
 | `skills/iso-config/scripts/config.sh` | CLI entry: `init`, `show`, `doctor`. |
-| `skills/iso-tracking/scripts/tracking.sh` | Tracking orchestration: ledger, redaction, plan resolution, transition gates. Renamed from `iso-tracking/scripts/tracking.sh`. |
-| `skills/iso-tracking/scripts/adapters/multica.sh` | The thirteen Multica CLI verbs. The only file naming the vendor. |
-| `skills/iso-tracking/scripts/adapters/none.sh` | Every verb a successful no-op, so an unconfigured install is inert. |
-| `skills/iso-tracking/scripts/adapters/contract.test.sh` | The contract any future adapter is held to. |
 | `skills/iso-write/scripts/write.sh` | Workspace resolution: branch derivation, stash carry, mode dispatch. |
 | `skills/iso-write/scripts/write.test.sh` | Assertions for every workspace mode. |
 | `skills/iso-plan/scripts/plan.sh` | Gate check, plan snapshot/diff, card payload assembly. |
@@ -130,7 +126,7 @@ echo "defaults"
 cd "$tmp" || exit 1
 check "integration default"  "$(iso_config_get branches.development)" "dev"
 check "plans path default"   "$(iso_config_get paths.plans)"          "docs/superpowers/plans"
-check "tracker default"      "$(iso_config_get tracker.kind)"         "multica"
+check "tracker default"      "$(iso_config_get tracker.kind)"         "none"
 check "array joins on space" "$(iso_config_get branches.protected)"   "dev develop test prod main master"
 check "unknown key is empty" "$(iso_config_get branches.nope)"        ""
 
@@ -147,7 +143,7 @@ printf '%s\n' '{"branches":{"default":"prod"}}' > "$repo/docs/iso/config.json"
 cd "$repo" || exit 1
 check "overlay overrides global"    "$(iso_config_get branches.default)"     "prod"
 check "sibling key survives merge"  "$(iso_config_get branches.pr_base)"     "dev"
-check "other sections survive"      "$(iso_config_get tracker.kind)"         "multica"
+check "other sections survive"      "$(iso_config_get tracker.kind)"         "none"
 
 printf '\n%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
@@ -194,7 +190,7 @@ iso_defaults() {
     "specs": "docs/superpowers/specs",
     "artifacts": "docs/iso/logs"
   },
-  "tracker":  { "kind": "multica", "ledger": "~/.claude/multica" },
+  "tracker":  { "kind": "none" },
   "terminal": { "kind": "herdr" },
   "identity": { "org": "IsaiaScope", "marketplace": "marketonfire" },
   "agents": {
@@ -366,7 +362,7 @@ contains "login"           "$(iso_prereq_hint codex)" && ok "codex hint mentions
 
 echo "sweep"
 bin=$(mktemp -d)
-for b in jq gh multica codex claude herdr git; do printf '#!/bin/sh\n' > "$bin/$b"; chmod +x "$bin/$b"; done
+for b in jq gh codex claude herdr git; do printf '#!/bin/sh\n' > "$bin/$b"; chmod +x "$bin/$b"; done
 out=$(PATH="$bin" iso_prereq_sweep); rc=$?
 check "all present -> rc 0" "$rc" "0"
 contains "ok jq" "$out" && ok "reports jq ok" || bad "reports jq ok"
@@ -408,7 +404,7 @@ ISO_PREREQ_VERSION=1
 
 # bin:class — auto (installable unattended), manual (auth-gated, print steps),
 # hardcut (no install path exists, the skill stops).
-ISO_PREREQS='git:auto jq:auto gh:auto multica:auto codex:manual claude:manual herdr:hardcut'
+ISO_PREREQS='git:auto jq:auto gh:auto codex:manual claude:manual herdr:hardcut'
 
 iso_prereq_class() {
   local e
@@ -420,7 +416,7 @@ iso_prereq_class() {
 
 iso_prereq_hint() {
   case "$1" in
-    git|jq|gh|multica) printf 'brew install %s' "$1" ;;
+    git|jq|gh) printf 'brew install %s' "$1" ;;
     codex)  printf 'npm install -g @openai/codex, then: codex login' ;;
     claude) printf 'npm install -g @anthropic-ai/claude-code, then run: claude' ;;
     herdr)  printf 'no package exists — build it and put it on PATH' ;;
@@ -821,11 +817,6 @@ S=$(iso_sibling iso-tracking scripts/tracking.sh) || S=""
 
 The existing `[ -x "$S" ]` guard in each of the three already makes an empty `S` a silent no-op, which is the behaviour tracking is supposed to have when it cannot run.
 
-Use the current name `iso-tracking` here, not the name it gets in Task
-9. Each task has to work when it is finished, and the directory does not get
-renamed until then; Task 9 rewrites these three lines again as part of its own
-rename step.
-
 - [x] **Step 6: Verify no hardcode survives**
 
 Run: `grep -rn 'HOME/.claude/skills' skills/`
@@ -963,234 +954,6 @@ is_protected() {
 
 Run: `bash skills/iso-push/scripts/push.test.sh`
 Expected: every prior assertion still passes, plus the two new ones.
-
----
-
-### Task 9: Split the tracker behind an adapter
-
-The largest task in the plan. `iso-tracking` names one board in the
-skill name, the script name, and every call site that reaches it — and the
-coupling is only thirteen CLI verbs. This task renames the skill, moves those
-thirteen behind an adapter, and adds the contract a future adapter is held to.
-
-Rename and split are one task, not two: a rename without the split is churn,
-so no reviewer would accept one and reject the other.
-
-**Files:**
-- Rename: `skills/iso-tracking/` → `skills/iso-tracking/`
-- Rename: `scripts/tracking.sh` → `scripts/tracking.sh`, `scripts/multica-session.test.sh` → `scripts/tracking.test.sh`
-- Create: `skills/iso-tracking/scripts/adapters/multica.sh`
-- Create: `skills/iso-tracking/scripts/adapters/none.sh`
-- Test: `skills/iso-tracking/scripts/adapters/contract.test.sh`
-- Modify: `skills/iso-plan/SKILL.md`, `skills/iso-write/SKILL.md`, `skills/iso-push/SKILL.md` — the `iso_sibling` target from Task 6
-- Modify: `skills/iso-tracking/SKILL.md`
-
-**Interfaces:**
-- Consumes: `iso_config_get`, `iso_sibling`.
-- Produces: the adapter contract — thirteen functions every `adapters/<kind>.sh`
-  must define. `tk_auth_ok`; `tk_project_list`; `tk_issue_create <project>
-  <status> <title> [parent] [stage]` (body on stdin, key on stdout);
-  `tk_issue_get <key>`; `tk_issue_status <key> <status>`; `tk_issue_children
-  <key>` (one key per line); `tk_issue_comment <key>` (body on stdin);
-  `tk_issue_label <key> <label>`; `tk_issue_property <key> <name> <value>`;
-  `tk_label_list`; `tk_label_create <name>`; `tk_property_list`;
-  `tk_property_create <name>`. JSON-returning verbs print JSON on stdout.
-
-- [x] **Step 1: Write the failing contract test**
-
-```bash
-#!/usr/bin/env bash
-# The contract every adapter must satisfy. Run: bash contract.test.sh
-# ponytail: shape and inertness only. Whether multica's API answers correctly is
-# multica's problem; whether an adapter is complete and safe is ours.
-set -uo pipefail
-DIR="$(cd "$(dirname "$0")" && pwd)"
-pass=0; fail=0
-ok()  { pass=$((pass+1)); printf '  ok   %s\n' "$1"; }
-bad() { fail=$((fail+1)); printf '  FAIL %s\n' "$1"; }
-check() { [ "$2" = "$3" ] && ok "$1" || { bad "$1"; printf '       want=%q got=%q\n' "$3" "$2"; }; }
-
-VERBS='tk_auth_ok tk_project_list tk_issue_create tk_issue_get tk_issue_status
-tk_issue_children tk_issue_comment tk_issue_label tk_issue_property
-tk_label_list tk_label_create tk_property_list tk_property_create'
-
-for a in "$DIR"/*.sh; do
-  case "$a" in *contract.test.sh) continue;; esac
-  name=$(basename "$a" .sh)
-  echo "adapter: $name"
-  for v in $VERBS; do
-    if bash -c ". '$a' >/dev/null 2>&1; type $v" >/dev/null 2>&1; then
-      ok "$name defines $v"
-    else
-      bad "$name defines $v"
-    fi
-  done
-done
-
-echo "none adapter is inert"
-N="$DIR/none.sh"
-check "auth_ok succeeds"      "$(bash -c ". $N; tk_auth_ok; echo \$?")"                 "0"
-check "issue_create succeeds" "$(bash -c ". $N; printf body | tk_issue_create p todo t >/dev/null; echo \$?")" "0"
-check "issue_create is silent" "$(bash -c ". $N; printf body | tk_issue_create p todo t")" ""
-check "children is empty"     "$(bash -c ". $N; tk_issue_children KEY-1")"              ""
-check "project_list is json"  "$(bash -c ". $N; tk_project_list" | jq -r 'type')"       "array"
-
-echo "multica adapter never starts work"
-# The outbound-only invariant: nothing written to the board may cause execution
-# locally. --no-start is how multica expresses that, and it must be on every
-# status write.
-M="$DIR/multica.sh"
-writes=$(grep -c 'issue status' "$M")
-guarded=$(grep -c 'issue status.*--no-start' "$M")
-check "every status write carries --no-start" "$guarded" "$writes"
-
-printf '\n%s passed, %s failed\n' "$pass" "$fail"
-[ "$fail" -eq 0 ]
-```
-
-- [x] **Step 2: Run test to verify it fails**
-
-Run: `bash skills/iso-tracking/scripts/adapters/contract.test.sh`
-Expected: FAIL — the directory does not exist.
-
-- [x] **Step 3: Rename the skill, keeping the 142 assertions green**
-
-```bash
-git mv skills/iso-tracking skills/iso-tracking
-git mv skills/iso-tracking/scripts/tracking.sh      skills/iso-tracking/scripts/tracking.sh
-git mv skills/iso-tracking/scripts/multica-session.test.sh skills/iso-tracking/scripts/tracking.test.sh
-perl -pi -e 's/multica-session\.sh/tracking.sh/g; s/iso-tracking/iso-tracking/g' \
-  skills/iso-tracking/scripts/tracking.test.sh \
-  skills/iso-tracking/SKILL.md \
-  skills/iso-plan/SKILL.md skills/iso-write/SKILL.md skills/iso-push/SKILL.md
-```
-
-Update the skill's `name:` frontmatter to `iso-tracking` and rewrite its
-`description:` so it names the role, not the vendor — "the work tracker every
-iso-* skill files against", with Multica as the adapter that ships.
-
-- [x] **Step 4: Run the existing suite to prove the rename changed nothing**
-
-Run: `bash skills/iso-tracking/scripts/tracking.test.sh`
-Expected: `142 passed, 0 failed` — the same numbers as before the rename. Any
-change here is a rename bug, not new behaviour.
-
-- [x] **Step 5: Extract the thirteen verbs**
-
-```bash
-#!/usr/bin/env bash
-# Multica adapter. Every multica CLI call in the codebase lives here and
-# nowhere else. Sourced by tracking.sh; sets no shell options.
-#
-# Redaction is NOT done here — tracking.sh redacts before calling any verb that
-# takes a body, so an adapter written in a hurry cannot skip it.
-
-tk_auth_ok() { multica auth status >/dev/null 2>&1; }
-
-tk_project_list() { multica project list --output json 2>/dev/null; }
-
-# stdin = description. stdout = the created issue key.
-tk_issue_create() {
-  local project="$1" status="$2" title="$3" parent="${4:-}" stage="${5:-}"
-  local args=(issue create --title "$title" --project "$project" --status "$status" --description-stdin)
-  [ -n "$parent" ] && args+=(--parent "$parent")
-  [ -n "$stage" ]  && args+=(--stage "$stage")
-  multica "${args[@]}" 2>/dev/null | grep -oE '[A-Z]+-[0-9]+' | head -1
-}
-
-tk_issue_get()      { multica issue get "$1" --output json 2>/dev/null; }
-
-# --no-start is the outbound-only invariant: a status written to the board must
-# never cause an agent to start running locally.
-tk_issue_status()   { multica issue status "$1" "$2" --no-start >/dev/null 2>&1; }
-
-tk_issue_children() {
-  multica issue children "$1" --output json 2>/dev/null \
-    | jq -r '(.issues? // .)[]? | (.identifier // .key // empty)' 2>/dev/null
-}
-
-tk_issue_comment()  { multica issue comment add "$1" --content-stdin >/dev/null 2>&1; }
-tk_issue_label()    { multica issue label add "$1" "$2" >/dev/null 2>&1; }
-tk_issue_property() { multica issue property set "$1" "$2" "$3" >/dev/null 2>&1; }
-
-tk_label_list()     { multica label list --output json 2>/dev/null; }
-tk_label_create()   { multica label create --name "$1" >/dev/null 2>&1; }
-tk_property_list()  { multica property list --output json 2>/dev/null; }
-tk_property_create(){ multica property create --name "$1" >/dev/null 2>&1; }
-```
-
-Then replace every inline `multica ...` call in `tracking.sh` with the matching
-`tk_*` call. When done, `grep -c '\bmultica\b' tracking.sh` must be 0 — the
-name appears only in `adapters/multica.sh`.
-
-- [x] **Step 6: Write the inert adapter**
-
-```bash
-#!/usr/bin/env bash
-# The adapter for "no tracker configured". Every verb succeeds and does
-# nothing, so a fresh install runs the whole tracking path inertly rather than
-# erroring at a board it has never heard of.
-# ponytail: no logging. A user who configured no tracker does not want a log
-# of the tracking that did not happen.
-
-tk_auth_ok()        { return 0; }
-tk_project_list()   { printf '[]'; }
-tk_issue_create()   { cat >/dev/null; return 0; }
-tk_issue_get()      { printf '{}'; }
-tk_issue_status()   { return 0; }
-tk_issue_children() { return 0; }
-tk_issue_comment()  { cat >/dev/null; return 0; }
-tk_issue_label()    { return 0; }
-tk_issue_property() { return 0; }
-tk_label_list()     { printf '[]'; }
-tk_label_create()   { return 0; }
-tk_property_list()  { printf '[]'; }
-tk_property_create(){ return 0; }
-```
-
-- [x] **Step 7: Select the adapter from config**
-
-Near the top of `tracking.sh`, after the config preamble:
-
-```bash
-_kind=$(iso_config_get tracker.kind)
-_adapter="$HERE/adapters/${_kind}.sh"
-if [ ! -f "$_adapter" ]; then
-  logf "unknown tracker.kind '$_kind' — falling back to none"
-  _adapter="$HERE/adapters/none.sh"
-fi
-# shellcheck source=/dev/null
-. "$_adapter"
-
-# The ledger belongs to the tracker that wrote it, so it is keyed by kind. A
-# swap must not leave rows pointing at issue keys the new board never issued.
-_ledger=$(iso_config_get tracker.ledger)
-MULTICA_STATE_DIR="${MULTICA_STATE_DIR:-${_ledger/#\~/$HOME}/$_kind}"
-```
-
-An unknown kind falls back to `none` rather than dying: tracking must never be
-able to fail the run that invoked it, which is the rule every call site already
-relies on.
-
-- [x] **Step 8: Run both suites**
-
-Run:
-```bash
-bash skills/iso-tracking/scripts/adapters/contract.test.sh
-bash skills/iso-tracking/scripts/tracking.test.sh
-grep -n '\bmultica\b' skills/iso-tracking/scripts/tracking.sh || echo "vendor name confined to the adapter"
-```
-Expected: contract test `31 passed, 0 failed`; tracking suite `142 passed, 0
-failed`; the vendor name appears nowhere in `tracking.sh`.
-
-- [x] **Step 9: Confirm a fresh install is inert**
-
-Run:
-```bash
-t=$(mktemp -d); g="$t/iso.json"; printf '%s\n' '{"tracker":{"kind":"none"}}' > "$g"
-ISO_GLOBAL_CONFIG="$g" bash skills/iso-tracking/scripts/tracking.sh reconcile; echo "rc=$?"
-```
-Expected: `rc=0`, no output, no network call.
 
 ---
 
@@ -1971,7 +1734,7 @@ definition. This task is what makes the previous sixteen real.
 Run: `bash skills/iso-config/scripts/config.sh init`
 Expected: `wrote /Users/<you>/.config/iso/iso.json`.
 
-The seeded defaults already match this machine — `multica`, `herdr`,
+The seeded defaults already match this machine — `herdr`,
 `IsaiaScope`, `marketonfire` — so no edit should be needed. Confirm with
 `bash skills/iso-config/scripts/config.sh show`.
 
@@ -2094,19 +1857,14 @@ Expected: completes without error. The structural graph now includes
 - `bash skills/iso-config/scripts/config.sh doctor` prints `ready (prerequisite list v1)`.
 - `grep -rn 'HOME/.claude/skills' skills/` returns nothing.
 - No `.iso/` reference survives outside `docs/iso/`.
-- Every `*.test.sh` and `skills/iso-spawn/tests/run.sh` passes, including
-  `skills/iso-tracking/scripts/adapters/contract.test.sh`.
-- `grep -c '\bmultica\b' skills/iso-tracking/scripts/tracking.sh` is 0 — the
-  vendor's name survives only in `adapters/multica.sh`.
-- `skills/iso-tracking/scripts/tracking.test.sh` still reports 142 passed: the
-  rename and the split changed structure, not behaviour.
+- Every `*.test.sh` and `skills/iso-spawn/tests/run.sh` passes.
 - With `tracker.kind` set to `none`, every tracking subcommand exits 0 silently.
 - `awk '/^```bash/{f=1;next} /^```$/{f=0} f' skills/iso-*/SKILL.md | wc -l` is under 60, down from roughly 270.
 - `ls ~/.codex/skills | grep -c '^iso-'` is 12, or the discrepancy is filed as an issue.
 
 ## Implementation Log
 - Implemented: 2026-08-21T11:06:57Z
-- Workspace: current-branch — refactor/multica-tracking-shape
+- Workspace: current-branch
 - Committed: no — awaiting user review
 
 ### Departures from the plan as written
@@ -2120,7 +1878,7 @@ logged "no card for plan" against an empty file it had just created), and a
 missed transition was silent; it now warns on stderr.
 
 A third fell out later: the `SessionStart`/`SessionEnd` hooks in
-`~/.claude/settings.json` still named `iso-multica-tracking/scripts/multica-session.sh`,
+`~/.claude/settings.json` still named the skill's pre-rename script path,
 so `reconcile` and `end` had been silent no-ops since the rename. `install.js`
 manages skill symlinks but not hook commands, and nothing else checks them.
 Closed by making `install.js` own them: `scripts/agent-hooks.js` writes both
@@ -2142,12 +1900,6 @@ never defined — dead interface a 125-assertion suite could not see.
 Also added: `card-for-branch` and `replan`, so a second plan for work already
 carded lands on the same card and sends it back to `todo`. Needed one new
 adapter verb, `tk_issue_describe` (contract now 15).
-- **Task 9 contract is fourteen verbs, not thirteen.** `tk_project_create` was
-  missing (built via a bash array, so a verb-surface grep skipped it),
-  `tk_label_create` also needs a colour, `tk_property_create` also needs a type,
-  and `tk_auth_ok` was replaced by `tk_current_user` — the verb the code
-  actually calls. List verbs return normalised `<id>\t<name>` lines rather than
-  raw vendor JSON, so a second adapter never has to imitate multica's shape.
 - **Task 7's rewrite regex missed seven sites.** The look-behind `(?<![\w/.])`
   was meant to protect `docs/.iso/`, but it also skipped `\n.iso/`, `$CWD/.iso/`
   and `./.iso/` — including live code in `spawn.sh` and a `drive.sh` line left
@@ -2159,15 +1911,11 @@ adapter verb, `tk_issue_describe` (contract now 15).
 - **`protection-json` emits `required_status_checks: null`** for the development
   branch and `strict:false` for the gated ones, matching the body the skill has
   always PUT. The plan's `{strict:true, contexts:[]}` was not equivalent.
-- **The no-start invariant was retargeted.** After the split it grepped a file
-  that no longer contains the string and passed vacuously; it now greps the
-  adapter and asserts non-emptiness first. Verified by mutation. Suite is 143,
-  not 142.
 - **A pre-existing flake was fixed.** `setversion` in `push.test.sh` relied on
   two commits hashing identically, which only holds when both land inside one
   wall-clock second. Dates are now pinned.
 - **`install.js` prunes dangling agent-side links.** The rename left
-  `iso-multica-tracking` behind in both agent dirs, making `doctor` miscount.
+  the old skill name behind in both agent dirs, making `doctor` miscount.
 - **Perf:** `iso_config` is memoized per scope pair; without it a script reading
   five keys spawned twenty jq processes.
 

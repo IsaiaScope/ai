@@ -1,6 +1,6 @@
 ---
 name: iso-ai-init
-description: Initialize AI defaults. Global steps run anywhere — install/verify caveman (ultra + shrink + statusline) and shrink any allowlisted MCP server that is present and stdio-launchable. Repo-scoped steps (graphify CLI install + /graphify wiring) run only inside a git repo. A gate decides which steps apply. Use when the user runs /iso-ai-init or asks to set up AI tooling.
+description: Initialize AI defaults. Global steps run anywhere — install/verify caveman (ultra + shrink + statusline) and shrink any allowlisted MCP server that is present and stdio-launchable. Repo-scoped steps (graphify CLI install + /graphify wiring, shared agent layout) run only inside a git repo. A gate decides which steps apply. Use when the user runs /iso-ai-init or asks to set up AI tooling.
 ---
 
 # iso-ai-init
@@ -14,6 +14,7 @@ Set up IsaiaScope AI defaults. Some steps are **global** (run anywhere, even out
 | global | headroom (context compression) install + Claude/Codex wiring | always |
 | global | ponytail (code-minimalism) install + Claude/Codex wiring | always |
 | repo   | Graphify CLI install + `/graphify` wiring | only inside a git repo |
+| repo   | Agent layout (`AGENTS.md`, skills link, guides) | only inside a git repo |
 
 Deterministic orchestration lives in `scripts/init-runner.js`, driven by `steps.json`. Each enabled Init step points at an independently owned script in `templates/`. Resolve paths against the skill base directory (where this SKILL.md lives), referred to below as `<skill-base-dir>`.
 
@@ -124,6 +125,8 @@ bash <skill-base-dir>/templates/graphify-init.sh
 
 `graphify-init.sh` (idempotent) does graphify's **officially recommended** repo setup:
 - installs/auto-updates the graphify CLI;
+- brings the **global** `/graphify` skill (Claude Code + Codex) to the CLI's version, moving an old `npx skills` copy aside and keeping your `/graphify` lines in `~/.claude/CLAUDE.md`;
+- ignores a hook it wrote into an in-repo `core.hooksPath` when git does not track it and it holds only graphify's block;
 - runs `graphify claude install --project` + `graphify codex install --project` — writes a `## graphify` section into repo-local `CLAUDE.md` / `AGENTS.md` telling the agent to prefer `graphify query "<q>"` over grepping. On Claude Code this also adds a PreToolUse **query-nudge hook** (`.claude/settings.json`) that fires *only* before grep/find-style Bash calls and just suggests querying the graph — read-only, no rebuild, no git: categorically unlike a commit/husky hook;
 - installs **auto-update git hooks** via `graphify hook install` — native `post-commit` + `post-checkout` scripts that rebuild the graph via AST on each commit/checkout. No LLM, no husky — plain `.git/hooks`. Doc/concept (LLM) changes still need a manual `/graphify --update`; the hook refreshes the *code* graph only;
 - gitignores `graphify-out/` (the graph artifacts) plus the regenerated/machine-specific wiring: the per-repo skill copies (`.claude/skills/graphify/`, `.agents/skills/graphify/` — drift between graphify versions, codex copy ships buggy) and `.codex/hooks.json` (bakes in a machine-specific absolute graphify path). The portable guidance — the `## graphify` section in `CLAUDE.md`/`AGENTS.md` and the `.claude/settings.json` query-nudge hook — stays committed.
@@ -141,6 +144,21 @@ Either way the command is the same (`/graphify . --mode deep`); only the framing
 
 **After the build, sweep leftover root scratch:** `rm -f ./.graphify_*.json`. graphify drops pipeline intermediates as `.graphify_{detect,ast,analysis,extract,labels,semantic}.json` in the repo root and does not reliably clean them — confirmed on 0.8.18 (latest) after a normal completed deep build, so this is the common case, not a rare interruption. `graphify-init.sh` (3a) sweeps these *before* the build (clears the previous run's); run the same sweep *after* the build to clear the one this run just produced. Root-only glob — never `graphify-out/` or the committed `.graphify_version` skill files.
 
+## Human detail — Agent layout (repo-scoped)
+
+```bash
+node <skill-base-dir>/templates/agent-layout.js
+```
+
+Runs after graphify, on every init, because graphify writes its section into any `CLAUDE.md` that exists. Safe to re-run.
+
+- `AGENTS.md` is the only instruction file. Own text in `CLAUDE.md` or `.claude/CLAUDE.md` moves into it; `CLAUDE.md` becomes `@AGENTS.md`.
+- Skills live in `.claude/skills/`; `.agents/skills` links there. A name present in both stops the step and overwrites nothing: resolve it with the user, then re-run.
+- Creates `docs/guides/tooling.md`, `docs/agents/README.md` and a `## Guides` table in `AGENTS.md` when missing.
+- Ignores `.claude/*.local.json`, `.superpowers/`, `.worktrees`, `._*`.
+
+If Step 3b's graph build rewrites `CLAUDE.md`, run the script again.
+
 ## Step 4 — Summary
 
 Report only the steps that actually ran (omit graphify if it was gated out):
@@ -153,11 +171,12 @@ Report only the steps that actually ran (omit graphify if it was gated out):
 ✓ [repo  ] Graphify CLI installed/updated + native always-on wiring (CLAUDE.md/AGENTS.md + query-nudge hook)
   · auto-update git hook installed (post-commit/post-checkout, AST rebuild)
   · graphify-out/ gitignored
+✓ [repo  ] Agent layout: AGENTS.md + CLAUDE.md pointer, .agents/skills link, guide skeleton
   · deep graph built/refreshed via /graphify --mode deep
 ```
 
 Then surface the natural follow-up (a pointer only — do **not** run it; it is an interactive skill outside this skill's deterministic scope):
 
-- **Only if `IN_GIT_REPO=true` AND `docs/agents/` does not already exist:** the engineering workflow skills (`to-issues`, `to-prd`, `triage`, `diagnose`, `tdd`, `improve-codebase-architecture`) need per-repo config (issue tracker, triage labels, domain docs). Suggest: run `/setup-matt-pocock-skills`. Omit this line if `docs/agents/` is already present (already configured) or outside a git repo.
+- **Only if `IN_GIT_REPO=true` AND `docs/agents/issue-tracker.md` does not already exist:** the engineering workflow skills (`to-issues`, `to-prd`, `triage`, `diagnose`, `tdd`, `improve-codebase-architecture`) need per-repo config (issue tracker, triage labels, domain docs). Suggest: run `/setup-matt-pocock-skills`. Omit this line if `docs/agents/issue-tracker.md` is already present (already configured) or outside a git repo.
 
 Remind user: restart Claude Code to activate the statusline, shrink wrappers, headroom proxy routing, ponytail plugin, and skill wiring.

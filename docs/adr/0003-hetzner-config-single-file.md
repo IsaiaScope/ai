@@ -4,7 +4,7 @@
 
 ## Considered Options
 
-- **Nest each app under the server it runs on** (rejected) — removes the name-based cross-reference, but `/hetzner-update multica` then has to scan every server to find one app, and moving an app between boxes becomes a subtree move instead of a string edit.
+- **Nest each app under the server it runs on** (rejected) — removes the name-based cross-reference, but `/hetzner-update <app>` then has to scan every server to find one app, and moving an app between boxes becomes a subtree move instead of a string edit.
 - **Rename to `hetzner.json` with `fleet{}` + `software{}` sections** (chosen) — costs a rewrite of every `~/.config/hetzner/fleet.json` string across five skills in two repos, plus one extra level on every JSON pointer (`servers.main.ip` → `fleet.servers.main.ip`), but the filename stops lying about holding only the fleet.
 - **Keep the `fleet.json` filename and bolt `software{}` onto it** (rejected) — smallest possible diff, but leaves a file named after one of the two things it contains, which is the confusion this change exists to remove.
 - **Fallback reads (try `hetzner.json`, fall back to the old pair)** (rejected) — every reader would carry a permanent two-path branch, reintroducing the "which file is authoritative?" question in code instead of on disk. A dated note to remove the fallback later is a note nobody acts on.
@@ -21,7 +21,7 @@ Schema ownership and schema documentation deliberately sit apart. This repo owns
 ## Deferred
 
 - **Prose still says "roster".** `CONTEXT.md` marks the word `_Avoid_` in favour of **Fleet**, but the migration only rewrote lines it was already touching for the path change. `hetzner-ssh/SKILL.md` still has "Step 0 — Load the roster", and `hetzner-delete/SKILL.md` still says "Re-render from the updated roster". A prose sweep is a separate, low-risk pass.
-- **`hetzner-update` lives in `ai-agent`, the schema lives in `ai`.** Nothing mechanical stops a shape change in `ai` from breaking `read-state.py`. Moving the skill into `ai` would close it, but `software.multica.remote.upgrade_cmd` hard-codes an absolute path into the `ai-agent` tree, so that move edits config *data*, not just skill prose.
+- **`hetzner-update` lives in `ai-agent`, the schema lives in `ai`.** Nothing mechanical stops a shape change in `ai` from breaking `read-state.py`. Moving the skill into `ai` would close it, but `software.<app>.remote.upgrade_cmd` hard-codes an absolute path into the `ai-agent` tree, so that move edits config *data*, not just skill prose.
 - **No schema validation.** See the rejected option above. The failure it would catch — a dangling `software.<app>.server` — is currently caught by `read-state.py`'s explicit check and by nothing else.
 - **`software.json.pre-dokploy` and `software.json.pre-skillmove`** remain in `~/.config/hetzner/`, untracked by chezmoi. Neither backup nor litter has been decided.
 - **Two live copies of these skills.** The installed set under `~/.claude/plugins/marketplaces/marketonfire` is a clone of this repo and does **not** track it live — measured mid-migration, the clone still contained five `fleet.json` references while the source was already rewritten. The agent session nonetheless picked up the edited skill descriptions from the source tree, so both locations appear registered. This is why `/plugin update` is a required cutover step and why the old config files must not be deleted before it runs.

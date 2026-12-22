@@ -33,11 +33,10 @@ node scripts/install.js
 1. 📄 Copy `config/CLAUDE.md` → `~/CLAUDE.md` — global Claude Code instructions
 2. 📄 Copy `config/AGENTS.md` → `~/.codex/AGENTS.md` — global Codex instructions
 3. 🗿 Install [caveman](https://github.com/juliusbrussee/caveman) — token-compressed AI responses
-4. 🕸️ Install [graphify](https://github.com/safishamsi/graphify) — codebase knowledge graph
-5. 🎯 Install [karpathy-guidelines](https://github.com/forrestchang/andrej-karpathy-skills) — LLM coding guidelines
-6. 📦 Install [mattpocock/skills](https://github.com/mattpocock/skills) — planning, debugging, TDD workflows
-7. 🎯 Install [intent-layer](https://github.com/crafter-station/skills/tree/main/context-engineering/intent-layer) — hierarchical AGENTS.md context engineering
-8. 🔄 Update all global skills to latest versions
+4. 🎯 Install [karpathy-guidelines](https://github.com/forrestchang/andrej-karpathy-skills) — LLM coding guidelines
+5. 📦 Install [mattpocock/skills](https://github.com/mattpocock/skills) — planning, debugging, TDD workflows
+6. 🎯 Install [intent-layer](https://github.com/crafter-station/skills/tree/main/context-engineering/intent-layer) — hierarchical AGENTS.md context engineering
+7. 🔄 Update all global skills to latest versions
 
 Re-run anytime to update.
 
@@ -55,7 +54,7 @@ codex plugin marketplace add IsaiaScope/ai
 codex plugin add isaiascope-ai@marketonfire
 ```
 
-> The marketplace path installs the `isaiascope-ai` skills only. `install.js` is the superset path — it *also* copies `CLAUDE.md`/`AGENTS.md` and installs the upstream packs (caveman, graphify, …).
+> The marketplace path installs the `isaiascope-ai` skills only. `install.js` is the superset path — it *also* copies `CLAUDE.md`/`AGENTS.md` and installs the upstream packs (caveman, …).
 
 ---
 
@@ -119,7 +118,7 @@ codex plugin add isaiascope-ai@marketonfire
   </tbody>
 </table>
 
-**Upstream packs** — installed globally by `install.js`: [caveman](#-caveman) · [graphify](#-graphify) · [karpathy-guidelines](#-karpathy-guidelines) · [mattpocock/skills](https://github.com/mattpocock/skills) · [intent-layer](#-intent-layer).
+**Upstream packs** — installed globally by `install.js`: [caveman](#-caveman) · [karpathy-guidelines](#-karpathy-guidelines) · [mattpocock/skills](https://github.com/mattpocock/skills) · [intent-layer](#-intent-layer).
 
 A natural workflow chains them: **`iso-plan`** writes the plan → **`iso-write`** builds it on a branch → **`iso-review`** reshapes, simplifies and reviews what landed → you commit → **`iso-init-repo`** governs how it ships. Nothing in that chain commits for you.
 

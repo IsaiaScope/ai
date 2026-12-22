@@ -17,7 +17,7 @@ WHY THIS EXISTS
 ---------------
 Dokploy stores a compose stack's environment as a SINGLE STRING, not a map. The
 update endpoint therefore replaces the whole block. Posting just the one key you
-meant to change silently deletes every other key -- for multica that is
+meant to change silently deletes every other key -- for a typical app that is
 POSTGRES_PASSWORD, JWT_SECRET and RESEND_API_KEY, none of which are recoverable.
 
 So this is a read-modify-write, and every step is checked:

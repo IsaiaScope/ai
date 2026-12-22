@@ -32,7 +32,7 @@ Mechanics live in `skills/iso-commit/scripts/commit.sh`. Run it by absolute path
 5. **Branch gate** — `commit.sh gate "<subject>"`, then `commit.sh land <action> <branch>`. See below.
 6. **Commit** — `commit.sh commit <msgfile>`. Hooks run on purpose (commitlint gates the subject, version-bump reads it). If a hook rejects the commit, fix the message and retry — never `--no-verify`.
    If it reports paths that were staged but not committed (exit 4: the commit exists, a pre-commit hook dropped them), stage those paths and amend with `git commit --amend --no-edit`. Nothing staged is ever left behind.
-7. **Report** — print the message and the short SHA the script echoed. Add one line: `wrong? git commit --amend`.
+7. **Report** — print the message and the short SHA the script echoed, then any `plan` / `status` lines `commit.sh` printed after it: that is the branch's ticket being brought in line with the plan files (a plan written on the branch joins the ticket, a finished one is marked done, a ticket whose plan is implemented moves to in_review). `commit.sh commit` runs `tracking.sh sync` itself; never run it by hand and never write a comment on the ticket. Add one line: `wrong? git commit --amend`.
 
 ### Step 5 — the branch gate
 
